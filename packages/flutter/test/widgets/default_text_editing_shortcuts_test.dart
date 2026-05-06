@@ -10,6 +10,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'keyboard_utils.dart';
 import 'widgets_app_tester.dart';
 
+const _cursorColor = Color(0xFF0000FF);
+const _backgroundCursorColor = Color(0xFF9E9E9E);
+
 void main() {
   Widget buildSpyAboveEditableText({
     required FocusNode editableFocusNode,
@@ -36,8 +39,8 @@ void main() {
               textScaleFactor: 1,
               // Avoid the cursor from taking up width.
               cursorWidth: 0,
-              cursorColor: const Color(0xFF2196F3),
-              backgroundCursorColor: const Color(0xFF9E9E9E),
+              cursorColor: _cursorColor,
+              backgroundCursorColor: _backgroundCursorColor,
               selectionControls: emptyTextSelectionControls,
               keyboardType: TextInputType.text,
               maxLines: null,
@@ -845,8 +848,8 @@ void main() {
                 autofocus: true,
                 focusNode: focusNode,
                 style: const TextStyle(fontSize: 10.0),
-                cursorColor: const Color(0xFF2196F3),
-                backgroundCursorColor: const Color(0xFF9E9E9E),
+                cursorColor: _cursorColor,
+                backgroundCursorColor: _backgroundCursorColor,
               ),
             ),
           ),
@@ -886,8 +889,8 @@ void main() {
                 autofocus: true,
                 focusNode: focusNode,
                 style: const TextStyle(fontSize: 10.0),
-                cursorColor: const Color(0xFF2196F3),
-                backgroundCursorColor: const Color(0xFF9E9E9E),
+                cursorColor: _cursorColor,
+                backgroundCursorColor: _backgroundCursorColor,
               ),
             ),
           ),
