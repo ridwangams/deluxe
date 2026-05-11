@@ -319,7 +319,10 @@ void main() {
       final Iterable<String> result = file
           .readAsLinesSync()
           .where((String line) => line.startsWith('$key='))
-          .map((String line) => line.split('=')[1]);
+          .map((String line) {
+        final int index = line.indexOf('=');
+        return line.substring(index + 1);
+      });
       return result.isEmpty ? null : result.first;
     }
 
@@ -567,6 +570,84 @@ flutter:
           packageConfigPath: '.dart_tool/package_config.json',
         ),
       );
+    });
+
+    testUsingAndroidContext('writes dart-defines to local.properties', () async {
+      const manifest = '''
+name: test
+version: 1.0.0+1
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+''';
+      final File manifestFile = globals.fs.file('path/to/project/pubspec.yaml');
+      manifestFile.createSync(recursive: true);
+      manifestFile.writeAsStringSync(manifest);
+
+      const buildInfo = BuildInfo(
+        BuildMode.release,
+        null,
+        dartDefines: <String>['foo=2', 'bar=2'],
+        treeShakeIcons: false,
+        packageConfigPath: '.dart_tool/package_config.json',
+      );
+
+      gradle_utils.updateLocalProperties(
+        project: FlutterProject.fromDirectoryTest(globals.fs.directory('path/to/project')),
+        buildInfo: buildInfo,
+        requireAndroidSdk: false,
+      );
+
+      final File localPropertiesFile = globals.fs.file('path/to/project/android/local.properties');
+      expect(
+        propertyFor('flutter.dart-defines', localPropertiesFile),
+        encodeDartDefines(<String>['foo=2', 'bar=2']),
+      );
+    });
+
+    testUsingAndroidContext('clears dart-defines from local.properties when empty', () async {
+      const manifest = '''
+name: test
+version: 1.0.0+1
+dependencies:
+  flutter:
+    sdk: flutter
+flutter:
+''';
+      final File manifestFile = globals.fs.file('path/to/project/pubspec.yaml');
+      manifestFile.createSync(recursive: true);
+      manifestFile.writeAsStringSync(manifest);
+
+      // First write with dart-defines.
+      gradle_utils.updateLocalProperties(
+        project: FlutterProject.fromDirectoryTest(globals.fs.directory('path/to/project')),
+        buildInfo: const BuildInfo(
+          BuildMode.release,
+          null,
+          dartDefines: <String>['foo=2'],
+          treeShakeIcons: false,
+          packageConfigPath: '.dart_tool/package_config.json',
+        ),
+        requireAndroidSdk: false,
+      );
+
+      final File localPropertiesFile = globals.fs.file('path/to/project/android/local.properties');
+      expect(propertyFor('flutter.dart-defines', localPropertiesFile), isNotNull);
+
+      // Then write without dart-defines.
+      gradle_utils.updateLocalProperties(
+        project: FlutterProject.fromDirectoryTest(globals.fs.directory('path/to/project')),
+        buildInfo: const BuildInfo(
+          BuildMode.release,
+          null,
+          treeShakeIcons: false,
+          packageConfigPath: '.dart_tool/package_config.json',
+        ),
+        requireAndroidSdk: false,
+      );
+
+      expect(propertyFor('flutter.dart-defines', localPropertiesFile), isNull);
     });
   });
 

@@ -133,6 +133,14 @@ class FlutterPlugin : Plugin<Project> {
         flutterExtension.flutterVersionName =
             rootProjectLocalProperties.getProperty("flutter.versionName", "1.0")
 
+        // Promote dart-defines from local.properties into a Gradle project property so that
+        // project.findProperty("dart-defines") works in user build scripts.
+        if (project.findProperty("dart-defines") == null) {
+            rootProjectLocalProperties.getProperty("flutter.dart-defines")?.let { value ->
+                project.extensions.extraProperties.set("dart-defines", value)
+            }
+        }
+
         this.addFlutterTasks(project)
 
         val propDeferredComponentNames = "deferred-component-names"
