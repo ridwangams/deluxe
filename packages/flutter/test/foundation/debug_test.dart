@@ -122,7 +122,17 @@ void main() {
       expect(debugBrightnessOverride, Brightness.light);
     });
 
-    test('debugAssertAllFoundationVarsUnset detects debugDeviceMetricsOverrides.brightness', () {
+    test('isEmpty behaves correctly', () {
+      expect(debugDeviceMetricsOverrides.isEmpty, isTrue);
+
+      debugDeviceMetricsOverrides.brightness = Brightness.dark;
+      expect(debugDeviceMetricsOverrides.isEmpty, isFalse);
+
+      debugDeviceMetricsOverrides.brightness = null;
+      expect(debugDeviceMetricsOverrides.isEmpty, isTrue);
+    });
+
+    test('debugAssertAllFoundationVarsUnset detects non-empty debugDeviceMetricsOverrides', () {
       expect(() => debugAssertAllFoundationVarsUnset('reason'), returnsNormally);
 
       debugDeviceMetricsOverrides.brightness = Brightness.dark;

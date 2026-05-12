@@ -41,8 +41,7 @@ bool debugAssertAllFoundationVarsUnset(
     if (debugPrint != debugPrintOverride ||
         debugDefaultTargetPlatformOverride != null ||
         debugDoublePrecision != null ||
-        debugBrightnessOverride != null ||
-        debugDeviceMetricsOverrides.brightness != null) {
+        !debugDeviceMetricsOverrides.isEmpty) {
       throw FlutterError(reason);
     }
     return true;
@@ -130,6 +129,9 @@ class DebugDeviceMetricsOverrides {
 
   /// The [Brightness] to override the platform brightness with.
   ui.Brightness? brightness;
+
+  /// Whether all fields of this override configuration are null.
+  bool get isEmpty => brightness == null;
 }
 
 /// The active configuration of device metrics overrides.
