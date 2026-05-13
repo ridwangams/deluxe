@@ -154,7 +154,6 @@ Future<void> main() async {
         section('AGP cxx build artifacts');
 
         final String defaultPath = path.join(project.rootPath, 'android', 'app', '.cxx');
-
         final String modifiedPath = path.join(project.rootPath, 'build', '.cxx');
         if (Directory(defaultPath).existsSync()) {
           throw TaskResult.failure('Producing unexpected build artifacts in $defaultPath');
