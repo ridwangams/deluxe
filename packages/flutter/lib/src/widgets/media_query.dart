@@ -2380,6 +2380,7 @@ class _MediaQueryFromViewState extends State<_MediaQueryFromView> with WidgetsBi
     // with the debugDeviceMetricsOverrides.brightness in non-release mode.
     if (!kReleaseMode &&
         _parentData == null &&
+        debugDeviceMetricsOverrides.brightness != null &&
         effectiveData.platformBrightness != debugDeviceMetricsOverrides.brightness) {
       effectiveData = effectiveData.copyWith(
         platformBrightness: debugDeviceMetricsOverrides.brightness,
