@@ -300,6 +300,12 @@ class FlutterPlugin : Plugin<Project> {
         if (FlutterPluginUtils.isFlutterAppProject(projectToAddTasksTo)) {
             FlutterPluginUtils.addTaskForPrintBuildVariants(projectToAddTasksTo)
             FlutterPluginUtils.addTasksForOutputsAppLinkSettings(projectToAddTasksTo)
+
+            // Task required to pass command line flags for apps to the Flutter Android embedding.
+            if (projectToAddTasksTo.hasProperty("androidShellArguments")) {
+                val androidShellArguments: String = projectToAddTasksTo.properties["androidShellArguments"].toString()
+                FlutterPluginUtils.addTaskForGeneratingEngineShellArgumentManifest(projectToAddTasksTo, androidShellArguments)
+            }
         }
 
         val targetPlatforms: List<String> =

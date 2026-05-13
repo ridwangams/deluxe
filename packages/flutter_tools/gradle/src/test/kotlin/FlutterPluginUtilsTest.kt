@@ -6,6 +6,8 @@ package com.flutter.gradle
 
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.variant.AndroidComponentsExtension
+import com.android.build.api.variant.Sources
+import com.android.build.api.variant.Variant
 import com.android.build.gradle.BaseExtension
 import com.android.build.gradle.internal.dsl.CmakeOptions
 import com.android.build.gradle.internal.dsl.DefaultConfig
@@ -16,6 +18,7 @@ import com.flutter.gradle.FlutterPluginUtils.BUILT_IN_KOTLIN_DOCS_FOR_PLUGINS
 import com.flutter.gradle.FlutterPluginUtils.BUILT_IN_KOTLIN_DOCS_TO_REPORT_UNMIGRATED_PLUGINS
 import com.flutter.gradle.FlutterPluginUtils.detectApplyingKotlinGradlePlugin
 import com.flutter.gradle.plugins.PluginHandler
+import com.flutter.gradle.tasks.GenerateEngineFlagsManifestTask
 import io.mockk.called
 import io.mockk.every
 import io.mockk.mockk
@@ -32,9 +35,12 @@ import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.invocation.Gradle
 import org.gradle.api.logging.Logger
 import org.gradle.api.plugins.PluginManager
+import org.gradle.api.tasks.TaskProvider
 import org.gradle.internal.impldep.junit.framework.TestCase.assertFalse
 import org.gradle.internal.impldep.junit.framework.TestCase.assertTrue
+import org.gradle.testfixtures.ProjectBuilder
 import org.jetbrains.kotlin.gradle.plugin.extraProperties
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
@@ -1077,7 +1083,7 @@ class FlutterPluginUtilsTest {
                     mockLogger.error(
                         """
                         WARNING: Your Android app project: app located at: ${appBuildGradleFile.absolutePath}
-                        applies the Kotlin Gradle Plugin, which will cause build failures in future versions of Flutter. 
+                        applies the Kotlin Gradle Plugin, which will cause build failures in future versions of Flutter.
                         Please migrate your app to Built-in Kotlin using this guide: $BUILT_IN_KOTLIN_DOCS_FOR_APPS
                         
                         """.trimIndent()
@@ -1173,7 +1179,7 @@ class FlutterPluginUtilsTest {
                         Future versions of Flutter will fail to build if your app uses plugins that apply KGP.
                         
                         Please check the changelogs of these plugins and upgrade to a version that supports Built-in Kotlin.
-                        If no such version exists, report the issue to the plugin. If necessary, here is a guide on filing 
+                        If no such version exists, report the issue to the plugin. If necessary, here is a guide on filing
                         an issue against a plugin: $BUILT_IN_KOTLIN_DOCS_TO_REPORT_UNMIGRATED_PLUGINS
                         
                         If you are a plugin author, please migrate your plugin to Built-in Kotlin using this guide: $BUILT_IN_KOTLIN_DOCS_FOR_PLUGINS
@@ -1268,7 +1274,7 @@ class FlutterPluginUtilsTest {
                     mockLogger.error(
                         """
                         WARNING: Your Android app project: app located at: ${appBuildGradleFile.absolutePath}
-                        applies the Kotlin Gradle Plugin, which will cause build failures in future versions of Flutter. 
+                        applies the Kotlin Gradle Plugin, which will cause build failures in future versions of Flutter.
                         Please migrate your app to Built-in Kotlin using this guide: $BUILT_IN_KOTLIN_DOCS_FOR_APPS
                         
                         """.trimIndent()
@@ -1282,7 +1288,7 @@ class FlutterPluginUtilsTest {
                         Future versions of Flutter will fail to build if your app uses plugins that apply KGP.
                         
                         Please check the changelogs of these plugins and upgrade to a version that supports Built-in Kotlin.
-                        If no such version exists, report the issue to the plugin. If necessary, here is a guide on filing 
+                        If no such version exists, report the issue to the plugin. If necessary, here is a guide on filing
                         an issue against a plugin: $BUILT_IN_KOTLIN_DOCS_TO_REPORT_UNMIGRATED_PLUGINS
                         
                         If you are a plugin author, please migrate your plugin to Built-in Kotlin using this guide: $BUILT_IN_KOTLIN_DOCS_FOR_PLUGINS
@@ -1383,7 +1389,7 @@ class FlutterPluginUtilsTest {
                     mockLogger.error(
                         """
                         WARNING: Your Android app project: app located at: ${appBuildGradleFile.absolutePath}
-                        applies the Kotlin Gradle Plugin, which will cause build failures in future versions of Flutter. 
+                        applies the Kotlin Gradle Plugin, which will cause build failures in future versions of Flutter.
                         Please migrate your app to Built-in Kotlin using this guide: $BUILT_IN_KOTLIN_DOCS_FOR_APPS
                         
                         """.trimIndent()
@@ -1397,7 +1403,7 @@ class FlutterPluginUtilsTest {
                         Future versions of Flutter will fail to build if your app uses plugins that apply KGP.
                         
                         Please check the changelogs of these plugins and upgrade to a version that supports Built-in Kotlin.
-                        If no such version exists, report the issue to the plugin. If necessary, here is a guide on filing 
+                        If no such version exists, report the issue to the plugin. If necessary, here is a guide on filing
                         an issue against a plugin: $BUILT_IN_KOTLIN_DOCS_TO_REPORT_UNMIGRATED_PLUGINS
                         
                         If you are a plugin author, please migrate your plugin to Built-in Kotlin using this guide: $BUILT_IN_KOTLIN_DOCS_FOR_PLUGINS
@@ -1917,6 +1923,41 @@ class FlutterPluginUtilsTest {
 
         verify {
             mockTask.description = "Prints out all build variants for this Android project"
+        }
+    }
+
+    @Test
+    fun `test addTaskForGeneratingEngineShellArgumentManifest registers task correctly`() {
+        val project: Project = ProjectBuilder.builder().build()
+        val mockComponents = mockk<AndroidComponentsExtension<*, *, *>>(relaxed = true)
+        val mockVariant = mockk<Variant>(relaxed = true)
+        val mockSources = mockk<Sources>(relaxed = true)
+
+        every { mockVariant.name } returns "debug"
+        every { mockVariant.sources } returns mockSources
+
+        val onVariantsLambda = slot<(Variant) -> Unit>()
+        every { mockComponents.onVariants(callback = capture(onVariantsLambda)) } returns Unit
+
+        project.extensions.add(AndroidComponentsExtension::class.java, "androidComponents", mockComponents)
+
+        val testArgs = "--trace-skia;--enable-impeller=true"
+        FlutterPluginUtils.addTaskForGeneratingEngineShellArgumentManifest(project, testArgs)
+
+        // Manually trigger the callback that AGP would normally trigger to register task.
+        if (onVariantsLambda.isCaptured) {
+            onVariantsLambda.captured.invoke(mockVariant)
+        }
+
+        val task = project.tasks.findByName("debugGenerateEngineFlagsManifestTask") as? GenerateEngineFlagsManifestTask
+
+        assertNotNull(task, "The debugGenerateEngineFlagsManifestTask task should have been registered.")
+        assertEquals(testArgs, task?.shellArgs?.get())
+        verify {
+            mockSources.manifests?.addGeneratedManifestFile(
+                any<TaskProvider<GenerateEngineFlagsManifestTask>>(),
+                any<(GenerateEngineFlagsManifestTask) -> org.gradle.api.file.RegularFileProperty>()
+            )
         }
     }
 }

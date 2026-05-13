@@ -563,13 +563,50 @@ class AndroidDevice extends Device {
         return LaunchResult.failed();
     }
 
+    // Get flags to set from debugging options.
+    final Set<String> androidShellArguments = debuggingOptions.getAndroidLaunchArguments();
+
+    // Get additional flags from platform arguments and startApp parameters.
+    final bool traceStartup = platformArgs['trace-startup'] as bool? ?? false;
+    if (traceStartup) {
+      androidShellArguments.add('--trace-startup');
+    }
+
+    // Determine if the APK needs to be rebuilt due to the flags specified on the
+    // command line changing between invocations.
+    //
+    // This is required because flags specified on the command line or by default are loaded
+    // by the Flutter Android embedding using the engine's AndroidManifest.xml file. In
+    // particular, a custom Gradle task
+    // (packages/flutter_tools/gradle/src/main/kotlin/tasks/GenerateEngineFlagsManifestTask.kt)
+    // writes the flags to the application manifest via the
+    // <meta-data android:name="androidEngineShellArgs"> tag. Later, they are read in
+    // engine/src/flutter/shell/platform/android/io/flutter/embedding/engine/loader/FlutterLoader.java
+    // during application startup.
+    var shouldRegenerateEngineShellArgsManifest = false;
+    final Set<String>? previousEngineShellArguments = package?.engineShellArgs;
+    if (previousEngineShellArguments != null) {
+      shouldRegenerateEngineShellArgsManifest =
+          previousEngineShellArguments.length != androidShellArguments.length ||
+          !previousEngineShellArguments.containsAll(androidShellArguments);
+    } else if (androidShellArguments.isNotEmpty) {
+      shouldRegenerateEngineShellArgsManifest = true;
+    }
+
     if (!prebuiltApplication ||
+        shouldRegenerateEngineShellArgsManifest ||
         _androidSdk.licensesAvailable && _androidSdk.latestVersion == null) {
-      _logger.printTrace('Building APK');
+      final bool apkBuildNotExpected =
+          shouldRegenerateEngineShellArgsManifest && prebuiltApplication;
+      final buildApkLoggerMessage = apkBuildNotExpected
+          ? 'Re-building APK instead of using prebuilt application binary to include updated engine flags'
+          : 'Building APK';
+      _logger.printTrace(buildApkLoggerMessage);
       final FlutterProject project = FlutterProject.current();
       await androidBuilder!.buildApk(
         project: project,
         target: mainPath ?? 'lib/main.dart',
+        androidShellArguments: androidShellArguments,
         androidBuildInfo: AndroidBuildInfo(
           debuggingOptions.buildInfo,
           targetArchs: <AndroidArch>[androidArch],
@@ -596,7 +633,6 @@ class AndroidDevice extends Device {
       return LaunchResult.failed();
     }
 
-    final bool traceStartup = platformArgs['trace-startup'] as bool? ?? false;
     ProtocolDiscovery? vmServiceDiscovery;
 
     if (debuggingOptions.debuggingEnabled) {
@@ -613,88 +649,13 @@ class AndroidDevice extends Device {
       );
     }
 
-    final String? traceAllowlist = debuggingOptions.traceAllowlist;
-    final String? traceSkiaAllowlist = debuggingOptions.traceSkiaAllowlist;
-    final String? traceToFile = debuggingOptions.traceToFile;
     final cmd = <String>[
       'shell', 'am', 'start',
       '-a', 'android.intent.action.MAIN',
       '-c', 'android.intent.category.LAUNCHER',
       '-f', '0x20000000', // FLAG_ACTIVITY_SINGLE_TOP
-      if (debuggingOptions.enableDartProfiling) ...<String>[
-        '--ez',
-        'enable-dart-profiling',
-        'true',
-      ],
-      if (debuggingOptions.profileStartup) ...<String>['--ez', 'profile-startup', 'true'],
-      if (traceStartup) ...<String>['--ez', 'trace-startup', 'true'],
-      if (route != null) ...<String>['--es', 'route', route],
-      if (debuggingOptions.enableSoftwareRendering) ...<String>[
-        '--ez',
-        'enable-software-rendering',
-        'true',
-      ],
-      if (debuggingOptions.skiaDeterministicRendering) ...<String>[
-        '--ez',
-        'skia-deterministic-rendering',
-        'true',
-      ],
-      if (debuggingOptions.traceSkia) ...<String>['--ez', 'trace-skia', 'true'],
-      if (traceAllowlist != null) ...<String>['--es', 'trace-allowlist', traceAllowlist],
-      if (traceSkiaAllowlist != null) ...<String>[
-        '--es',
-        'trace-skia-allowlist',
-        traceSkiaAllowlist,
-      ],
-      if (debuggingOptions.traceSystrace) ...<String>['--ez', 'trace-systrace', 'true'],
-      if (traceToFile != null) ...<String>['--es', 'trace-to-file', traceToFile],
-      if (debuggingOptions.endlessTraceBuffer) ...<String>['--ez', 'endless-trace-buffer', 'true'],
-      if (debuggingOptions.profileMicrotasks) ...<String>['--ez', 'profile-microtasks', 'true'],
-      if (debuggingOptions.purgePersistentCache) ...<String>[
-        '--ez',
-        'purge-persistent-cache',
-        'true',
-      ],
-      if (debuggingOptions.enableImpeller == ImpellerStatus.enabled) ...<String>[
-        '--ez',
-        'enable-impeller',
-        'true',
-      ],
-      if (debuggingOptions.enableImpeller == ImpellerStatus.disabled) ...<String>[
-        '--ez',
-        'enable-impeller',
-        'false',
-      ],
-      if (debuggingOptions.enableFlutterGpu) ...<String>['--ez', 'enable-flutter-gpu', 'true'],
-      if (debuggingOptions.enableVulkanValidation) ...<String>[
-        '--ez',
-        'enable-vulkan-validation',
-        'true',
-      ],
-      if (debuggingOptions.enableHcpp) ...<String>[
-        '--ez',
-        'enable-hcpp-and-surface-control',
-        'true',
-      ],
+      if (route != null) ...<String>['--route=$route'],
       if (debuggingOptions.debuggingEnabled) ...<String>[
-        if (debuggingOptions.buildInfo.isDebug) ...<String>[
-          ...<String>['--ez', 'enable-checked-mode', 'true'],
-          ...<String>['--ez', 'verify-entry-points', 'true'],
-        ],
-        if (debuggingOptions.startPaused) ...<String>['--ez', 'start-paused', 'true'],
-        if (debuggingOptions.disableServiceAuthCodes) ...<String>[
-          '--ez',
-          'disable-service-auth-codes',
-          'true',
-        ],
-        if (debuggingOptions.dartFlags.isNotEmpty) ...<String>[
-          '--es',
-          'dart-flags',
-          debuggingOptions.dartFlags,
-        ],
-        if (debuggingOptions.useTestFonts) ...<String>['--ez', 'use-test-fonts', 'true'],
-        if (debuggingOptions.verboseSystemLogs) ...<String>['--ez', 'verbose-logging', 'true'],
-        if (debuggingOptions.testFlag) ...<String>['--ez', 'test-flag', 'true'],
         if (userIdentifier != null) ...<String>['--user', userIdentifier],
       ],
       builtPackage.launchActivity,

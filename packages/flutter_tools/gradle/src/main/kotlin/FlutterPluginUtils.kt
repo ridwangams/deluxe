@@ -14,6 +14,7 @@ import com.android.build.gradle.tasks.ProcessAndroidResources
 import com.android.builder.model.BuildType
 import com.flutter.gradle.plugins.PluginHandler
 import com.flutter.gradle.tasks.DeepLinkJsonFromManifestTask
+import com.flutter.gradle.tasks.GenerateEngineFlagsManifestTask
 import groovy.lang.Closure
 import org.gradle.api.GradleException
 import org.gradle.api.Project
@@ -660,9 +661,9 @@ object FlutterPluginUtils {
                 project.logger.error(
                     """
                     WARNING: Your Android app project: ${project.name} located at: ${project.buildFile.absolutePath}
-                    applies the Kotlin Gradle Plugin, which will cause build failures in future versions of Flutter. 
+                    applies the Kotlin Gradle Plugin, which will cause build failures in future versions of Flutter.
                     Please migrate your app to Built-in Kotlin using this guide: $BUILT_IN_KOTLIN_DOCS_FOR_APPS
-                    
+
                     """.trimIndent()
                 )
             }
@@ -671,11 +672,11 @@ object FlutterPluginUtils {
                 """
                 WARNING: Your app uses the following plugins that apply Kotlin Gradle Plugin (KGP): ${pluginsWithKGPAppliedList.joinToString()}
                 Future versions of Flutter will fail to build if your app uses plugins that apply KGP.
-                
+
                 Please check the changelogs of these plugins and upgrade to a version that supports Built-in Kotlin.
-                If no such version exists, report the issue to the plugin. If necessary, here is a guide on filing 
+                If no such version exists, report the issue to the plugin. If necessary, here is a guide on filing
                 an issue against a plugin: $BUILT_IN_KOTLIN_DOCS_TO_REPORT_UNMIGRATED_PLUGINS
-                
+
                 If you are a plugin author, please migrate your plugin to Built-in Kotlin using this guide: $BUILT_IN_KOTLIN_DOCS_FOR_PLUGINS
                 """.trimIndent()
             )
@@ -1011,6 +1012,33 @@ object FlutterPluginUtils {
                     DeepLinkJsonFromManifestTask::manifestFile,
                     DeepLinkJsonFromManifestTask::updatedManifest
                 ).toTransform(SingleArtifact.MERGED_MANIFEST) // (3) Indicate the artifact and operation type.
+        }
+    }
+
+    @JvmStatic
+    @JvmName("addTaskForGeneratingEngineShellArgumentManifest")
+    internal fun addTaskForGeneratingEngineShellArgumentManifest(
+        project: Project,
+        androidEngineShellArgs: String
+    ) {
+        val androidComponents = project.extensions.getByType(AndroidComponentsExtension::class.java)
+
+        androidComponents.onVariants { variant ->
+            val genTask =
+                project.tasks.register("${variant.name}GenerateEngineFlagsManifestTask", GenerateEngineFlagsManifestTask::class.java) {
+                    description = "Generates an extra manifest for the given variant containing engine command line flags."
+                    shellArgs.set(androidEngineShellArgs)
+                    manifestOutputFile.set(
+                        project.layout.buildDirectory.file(
+                            "intermediates/flutter/extra_manifest/${variant.name}/AndroidManifest.xml"
+                        )
+                    )
+                }
+
+            variant.sources.manifests?.addGeneratedManifestFile(
+                genTask,
+                { it.manifestOutputFile }
+            )
         }
     }
 }
