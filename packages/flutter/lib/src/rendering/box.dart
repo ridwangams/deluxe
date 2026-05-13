@@ -2660,7 +2660,17 @@ abstract class RenderBox extends RenderObject {
           String name,
           double constraint,
         ) {
-          final double result = function(constraint);
+          final double result;
+          try {
+            result = function(constraint);
+          } catch (e, stack) {
+            _reportIntrinsicException(
+              name,
+              'These methods are called in debug mode to ensure they are consistent.',
+              e,
+              stack,
+            );
+          }
           if (result < 0) {
             failures.add(
               ErrorDescription(' * $name($constraint) returned a negative value: $result'),
@@ -2748,6 +2758,13 @@ abstract class RenderBox extends RenderObject {
         final Size dryLayoutSize;
         try {
           dryLayoutSize = getDryLayout(constraints);
+        } catch (e, stack) {
+          _reportIntrinsicException(
+            'getDryLayout',
+            'The getDryLayout method is called in debug mode to ensure it is consistent with the performLayout method.',
+            e,
+            stack,
+          );
         } finally {
           RenderObject.debugCheckingIntrinsics = false;
         }
@@ -2791,6 +2808,13 @@ abstract class RenderBox extends RenderObject {
         try {
           dryBaseline = getDryBaseline(constraints, baseline);
           realBaseline = getDistanceToBaseline(baseline, onlyReal: true);
+        } catch (e, stack) {
+          _reportIntrinsicException(
+            'getDryBaseline or getDistanceToBaseline',
+            'The getDryBaseline method is called in debug mode to ensure it is consistent with the getDistanceToBaseline method.',
+            e,
+            stack,
+          );
         } finally {
           RenderObject.debugCheckingIntrinsics = false;
         }
@@ -2834,6 +2858,69 @@ abstract class RenderBox extends RenderObject {
       }
       return true;
     }());
+  }
+
+  Never _reportIntrinsicException(
+    String methodName,
+    String explanation,
+    Object exception,
+    StackTrace stack,
+  ) {
+    throw FlutterError.fromParts(<DiagnosticsNode>[
+      ErrorSummary(
+        'The $methodName method of the $runtimeType class threw an exception during verification.',
+      ),
+      ErrorDescription('The following exception was raised:'),
+      ErrorDescription('$exception'),
+      ErrorDescription('This happened while RenderObject.debugCheckingIntrinsics was true.'),
+      ErrorDescription(explanation),
+      ErrorHint(
+        'If you are not writing your own RenderBox subclass, then this is an issue in the framework. '
+        'Contact support: https://github.com/flutter/flutter/issues/new?template=02_bug.yml',
+      ),
+      DiagnosticsStackTrace('Stack trace', stack),
+    ]);
+  }
+
+  /// Reports that a child returned an infinite intrinsic dimension.
+  ///
+  /// This is a violation of the intrinsic layout protocol.
+  static Never reportInfiniteIntrinsic(
+    String parentType,
+    RenderBox child,
+    String dimension,
+    String methodName,
+  ) {
+    throw FlutterError.fromParts(<DiagnosticsNode>[
+      ErrorSummary('The child of a $parentType returned an infinite intrinsic $dimension.'),
+      ErrorDescription(
+        'The ${child.runtimeType} class returned an infinite value for $methodName, '
+        'which is a violation of the intrinsic layout protocol.',
+      ),
+      ErrorHint(
+        'If you are not writing your own RenderBox subclass, then this is an issue in the framework. '
+        'Contact support: https://github.com/flutter/flutter/issues/new?template=02_bug.yml',
+      ),
+    ]);
+  }
+
+  /// Checks if an intrinsic dimension is finite and reports an error if not.
+  ///
+  /// This is used to centralize the boilerplate for finiteness checks during
+  /// debug consistency checks.
+  ///
+  /// Returns true so it can be used in an assert.
+  static bool debugCheckFiniteIntrinsic({
+    required String parentType,
+    required RenderBox child,
+    required String dimension,
+    required String methodName,
+    required double value,
+  }) {
+    if (!value.isFinite) {
+      reportInfiniteIntrinsic(parentType, child, dimension, methodName);
+    }
+    return true;
   }
 
   @override

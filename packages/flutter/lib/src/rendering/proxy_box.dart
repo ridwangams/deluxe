@@ -589,6 +589,62 @@ class RenderAspectRatio extends RenderProxyBox {
   }
 }
 
+double _debugGetChildMaxIntrinsicWidth(String parentType, RenderBox child, double height) {
+  final double result = child.getMaxIntrinsicWidth(height);
+  assert(
+    RenderBox.debugCheckFiniteIntrinsic(
+      parentType: parentType,
+      child: child,
+      dimension: 'width',
+      methodName: 'getMaxIntrinsicWidth',
+      value: result,
+    ),
+  );
+  return result;
+}
+
+double _debugGetChildMinIntrinsicWidth(String parentType, RenderBox child, double height) {
+  final double result = child.getMinIntrinsicWidth(height);
+  assert(
+    RenderBox.debugCheckFiniteIntrinsic(
+      parentType: parentType,
+      child: child,
+      dimension: 'width',
+      methodName: 'getMinIntrinsicWidth',
+      value: result,
+    ),
+  );
+  return result;
+}
+
+double _debugGetChildMaxIntrinsicHeight(String parentType, RenderBox child, double width) {
+  final double result = child.getMaxIntrinsicHeight(width);
+  assert(
+    RenderBox.debugCheckFiniteIntrinsic(
+      parentType: parentType,
+      child: child,
+      dimension: 'height',
+      methodName: 'getMaxIntrinsicHeight',
+      value: result,
+    ),
+  );
+  return result;
+}
+
+double _debugGetChildMinIntrinsicHeight(String parentType, RenderBox child, double width) {
+  final double result = child.getMinIntrinsicHeight(width);
+  assert(
+    RenderBox.debugCheckFiniteIntrinsic(
+      parentType: parentType,
+      child: child,
+      dimension: 'height',
+      methodName: 'getMinIntrinsicHeight',
+      value: result,
+    ),
+  );
+  return result;
+}
+
 /// Sizes its child to the child's maximum intrinsic width.
 ///
 /// This class is useful, for example, when unlimited width is available and
@@ -679,7 +735,11 @@ class RenderIntrinsicWidth extends RenderProxyBox {
     if (child == null) {
       return 0.0;
     }
-    final double width = child!.getMaxIntrinsicWidth(height);
+    final double width = _debugGetChildMaxIntrinsicWidth(
+      objectRuntimeType(this, 'RenderIntrinsicWidth'),
+      child!,
+      height,
+    );
     return _applyStep(width, _stepWidth);
   }
 
@@ -692,7 +752,11 @@ class RenderIntrinsicWidth extends RenderProxyBox {
       width = getMaxIntrinsicWidth(double.infinity);
     }
     assert(width.isFinite);
-    final double height = child!.getMinIntrinsicHeight(width);
+    final double height = _debugGetChildMinIntrinsicHeight(
+      objectRuntimeType(this, 'RenderIntrinsicWidth'),
+      child!,
+      width,
+    );
     return _applyStep(height, _stepHeight);
   }
 
@@ -705,19 +769,34 @@ class RenderIntrinsicWidth extends RenderProxyBox {
       width = getMaxIntrinsicWidth(double.infinity);
     }
     assert(width.isFinite);
-    final double height = child!.getMaxIntrinsicHeight(width);
+    final double height = _debugGetChildMaxIntrinsicHeight(
+      objectRuntimeType(this, 'RenderIntrinsicWidth'),
+      child!,
+      width,
+    );
     return _applyStep(height, _stepHeight);
   }
 
   BoxConstraints _childConstraints(RenderBox child, BoxConstraints constraints) {
-    return constraints.tighten(
-      width: constraints.hasTightWidth
-          ? null
-          : _applyStep(child.getMaxIntrinsicWidth(constraints.maxHeight), _stepWidth),
-      height: stepHeight == null
-          ? null
-          : _applyStep(child.getMaxIntrinsicHeight(constraints.maxWidth), _stepHeight),
-    );
+    double? width;
+    if (!constraints.hasTightWidth) {
+      width = _debugGetChildMaxIntrinsicWidth(
+        objectRuntimeType(this, 'RenderIntrinsicWidth'),
+        child,
+        constraints.maxHeight,
+      );
+      width = _applyStep(width, _stepWidth);
+    }
+    double? height;
+    if (stepHeight != null) {
+      height = _debugGetChildMaxIntrinsicHeight(
+        objectRuntimeType(this, 'RenderIntrinsicWidth'),
+        child,
+        constraints.maxWidth,
+      );
+      height = _applyStep(height, _stepHeight);
+    }
+    return constraints.tighten(width: width, height: height);
   }
 
   Size _computeSize({required ChildLayouter layoutChild, required BoxConstraints constraints}) {
@@ -790,10 +869,17 @@ class RenderIntrinsicHeight extends RenderProxyBox {
       return 0.0;
     }
     if (!height.isFinite) {
-      height = child!.getMaxIntrinsicHeight(double.infinity);
+      height = _debugGetChildMaxIntrinsicHeight(
+        objectRuntimeType(this, 'RenderIntrinsicHeight'),
+        child!,
+        double.infinity,
+      );
     }
-    assert(height.isFinite);
-    return child!.getMinIntrinsicWidth(height);
+    return _debugGetChildMinIntrinsicWidth(
+      objectRuntimeType(this, 'RenderIntrinsicHeight'),
+      child!,
+      height,
+    );
   }
 
   @override
@@ -802,10 +888,17 @@ class RenderIntrinsicHeight extends RenderProxyBox {
       return 0.0;
     }
     if (!height.isFinite) {
-      height = child!.getMaxIntrinsicHeight(double.infinity);
+      height = _debugGetChildMaxIntrinsicHeight(
+        objectRuntimeType(this, 'RenderIntrinsicHeight'),
+        child!,
+        double.infinity,
+      );
     }
-    assert(height.isFinite);
-    return child!.getMaxIntrinsicWidth(height);
+    return _debugGetChildMaxIntrinsicWidth(
+      objectRuntimeType(this, 'RenderIntrinsicHeight'),
+      child!,
+      height,
+    );
   }
 
   @override
@@ -814,9 +907,15 @@ class RenderIntrinsicHeight extends RenderProxyBox {
   }
 
   BoxConstraints _childConstraints(RenderBox child, BoxConstraints constraints) {
-    return constraints.hasTightHeight
-        ? constraints
-        : constraints.tighten(height: child.getMaxIntrinsicHeight(constraints.maxWidth));
+    if (constraints.hasTightHeight) {
+      return constraints;
+    }
+    final double height = _debugGetChildMaxIntrinsicHeight(
+      objectRuntimeType(this, 'RenderIntrinsicHeight'),
+      child,
+      constraints.maxWidth,
+    );
+    return constraints.tighten(height: height);
   }
 
   Size _computeSize({required ChildLayouter layoutChild, required BoxConstraints constraints}) {
