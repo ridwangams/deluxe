@@ -2573,7 +2573,12 @@ final class _RenderDeferredLayoutBox extends RenderProxyBox
 
   @override
   void redepthChildren() {
-    _layoutSurrogate.redepthChild(this);
+    // Only redepth the layout surrogate when it is attached and has a valid
+    // depth. If the surrogate is attached later, it will restore the invariant
+    // from its own [redepthChildren].
+    if (_layoutSurrogate.attached) {
+      _layoutSurrogate.redepthChild(this);
+    }
     super.redepthChildren();
   }
 
