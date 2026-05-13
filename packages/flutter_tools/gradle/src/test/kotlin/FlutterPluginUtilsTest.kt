@@ -34,6 +34,8 @@ import org.gradle.api.logging.Logger
 import org.gradle.api.plugins.PluginManager
 import org.gradle.internal.impldep.junit.framework.TestCase.assertFalse
 import org.gradle.internal.impldep.junit.framework.TestCase.assertTrue
+import org.gradle.process.ExecResult
+import org.gradle.process.ExecSpec
 import org.jetbrains.kotlin.gradle.plugin.extraProperties
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.assertThrows
@@ -597,10 +599,12 @@ class FlutterPluginUtilsTest {
         every { project.afterEvaluate(any<Action<Project>>()) } returns Unit
         every { project.extensions.findByType(BaseExtension::class.java)!!.compileSdkVersion } returns "android-35"
         every { project.extensions.findByType(BaseExtension::class.java)!!.ndkVersion } returns "26.3.11579264"
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
         every { project.rootProject.findProject(":${cameraDependency["name"]}") } returns cameraPluginProject
         every { cameraPluginProject.afterEvaluate(capture(cameraPluginProjectActionSlot)) } returns Unit
         every { cameraPluginProject.extensions.findByType(BaseExtension::class.java)!!.compileSdkVersion } returns "android-35"
         every { cameraPluginProject.extensions.findByType(BaseExtension::class.java)!!.ndkVersion } returns "26.3.11579264"
+        every { cameraPluginProject.extensions.findByType(ApplicationExtension::class.java) } returns null
 
         FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(project, listOf(cameraDependency))
 
@@ -638,12 +642,14 @@ class FlutterPluginUtilsTest {
         every { project.afterEvaluate(any<Action<Project>>()) } returns Unit
         every { project.extensions.findByType(BaseExtension::class.java)!!.compileSdkVersion } returns "android-33"
         every { project.extensions.findByType(BaseExtension::class.java)!!.ndkVersion } returns "24.3.11579264"
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
         every { project.rootProject.findProject(":${cameraDependency["name"]}") } returns cameraPluginProject
         every { project.rootProject.findProject(":${flutterPluginAndroidLifecycleDependency["name"]}") } returns
             flutterPluginAndroidLifecycleDependencyPluginProject
         every { cameraPluginProject.afterEvaluate(capture(cameraPluginProjectActionSlot)) } returns Unit
         every { cameraPluginProject.extensions.findByType(BaseExtension::class.java)!!.compileSdkVersion } returns "android-35"
         every { cameraPluginProject.extensions.findByType(BaseExtension::class.java)!!.ndkVersion } returns "26.3.11579264"
+        every { cameraPluginProject.extensions.findByType(ApplicationExtension::class.java) } returns null
         every {
             flutterPluginAndroidLifecycleDependencyPluginProject.afterEvaluate(
                 capture(
@@ -665,6 +671,11 @@ class FlutterPluginUtilsTest {
                 )!!
                 .ndkVersion
         } returns "25.3.11579264"
+        every {
+            flutterPluginAndroidLifecycleDependencyPluginProject.extensions.findByType(
+                ApplicationExtension::class.java
+            )
+        } returns null
 
         val dependencyList: List<Map<String?, Any?>> =
             listOf(cameraDependency, flutterPluginAndroidLifecycleDependency)
@@ -748,12 +759,77 @@ class FlutterPluginUtilsTest {
     }
 
     @Test
+    fun `detectLowCompileSdkVersionOrNdkVersion reads ndkVersion from ApplicationExtension when available`(
+        @TempDir tempDir: Path
+    ) {
+        val buildGradleFile =
+            tempDir
+                .resolve("app")
+                .createDirectory()
+                .resolve("build.gradle")
+                .toFile()
+        buildGradleFile.createNewFile()
+        val projectDir = tempDir.resolve("app").toFile()
+
+        val project = mockk<Project>()
+        val mockLogger = mockk<Logger>()
+        val projectBaseExtension = mockk<BaseExtension>()
+        val projectApplicationExtension = mockk<ApplicationExtension>()
+        val cameraPluginProject = mockk<Project>()
+        val cameraBaseExtension = mockk<BaseExtension>()
+        val cameraApplicationExtension = mockk<ApplicationExtension>()
+        val projectActionSlot = slot<Action<Project>>()
+        val cameraPluginProjectActionSlot = slot<Action<Project>>()
+
+        every { project.logger } returns mockLogger
+        every { mockLogger.error(any()) } returns Unit
+        every { project.projectDir } returns projectDir
+        every { project.afterEvaluate(any<Action<Project>>()) } returns Unit
+        every { project.extensions.findByType(BaseExtension::class.java) } returns projectBaseExtension
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns projectApplicationExtension
+        every { projectBaseExtension.compileSdkVersion } returns "android-35"
+        every { projectBaseExtension.ndkVersion } answers {
+            throw AssertionError("legacy project ndkVersion should not be read when ApplicationExtension is available")
+        }
+        every { projectApplicationExtension.ndkVersion } returns "24.3.11579264"
+        every { project.rootProject.findProject(":${cameraDependency["name"]}") } returns cameraPluginProject
+
+        every { cameraPluginProject.afterEvaluate(capture(cameraPluginProjectActionSlot)) } returns Unit
+        every { cameraPluginProject.extensions.findByType(BaseExtension::class.java) } returns cameraBaseExtension
+        every { cameraPluginProject.extensions.findByType(ApplicationExtension::class.java) } returns cameraApplicationExtension
+        every { cameraBaseExtension.compileSdkVersion } returns "android-35"
+        every { cameraBaseExtension.ndkVersion } answers {
+            throw AssertionError("legacy plugin ndkVersion should not be read when ApplicationExtension is available")
+        }
+        every { cameraApplicationExtension.ndkVersion } returns "26.3.11579264"
+
+        FlutterPluginUtils.detectLowCompileSdkVersionOrNdkVersion(project, listOf(cameraDependency))
+
+        verify { project.afterEvaluate(capture(projectActionSlot)) }
+        projectActionSlot.captured.execute(project)
+        verify { cameraPluginProject.afterEvaluate(capture(cameraPluginProjectActionSlot)) }
+        cameraPluginProjectActionSlot.captured.execute(cameraPluginProject)
+
+        verify {
+            mockLogger.error(
+                "Your project is configured with Android NDK 24.3.11579264, but the following plugin(s) depend on a different Android NDK version:"
+            )
+        }
+        verify {
+            mockLogger.error(
+                "- ${cameraDependency["name"]} requires Android NDK 26.3.11579264"
+            )
+        }
+    }
+
+    @Test
     fun `detectLowCompileSdkVersionOrNdkVersion throws IllegalArgumentException when plugin has no name`() {
         val project = mockk<Project>()
         val projectActionSlot = slot<Action<Project>>()
         every { project.afterEvaluate(any<Action<Project>>()) } returns Unit
         every { project.extensions.findByType(BaseExtension::class.java)!!.compileSdkVersion } returns "android-35"
         every { project.extensions.findByType(BaseExtension::class.java)!!.ndkVersion } returns "26.3.11579264"
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
 
         val pluginWithoutName: MutableMap<String?, Any?> = cameraDependency.toMutableMap()
         pluginWithoutName.remove("name")
@@ -1616,6 +1692,7 @@ class FlutterPluginUtilsTest {
         val project = mockk<Project>()
         val mockCmakeOptions = mockk<CmakeOptions>()
         val mockDefaultConfig = mockk<DefaultConfig>()
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
         every {
             project.extensions
                 .findByType(BaseExtension::class.java)!!
@@ -1635,12 +1712,254 @@ class FlutterPluginUtilsTest {
     }
 
     @Test
+    fun `forceNdkDownload installs a missing ndk when tool properties are provided`(
+        @TempDir tempDir: Path
+    ) {
+        val project = mockk<Project>()
+        val projectActionSlot = slot<Action<Project>>()
+        val execActionSlot = slot<Action<ExecSpec>>()
+        val mockExecSpec = mockk<ExecSpec>()
+        val mockExecResult = mockk<ExecResult>()
+        val mockCmakeOptions = mockk<CmakeOptions>()
+        val mockDefaultConfig = mockk<DefaultConfig>()
+        val mockBaseExtension = mockk<BaseExtension>()
+        every { project.extensions.findByType(BaseExtension::class.java) } returns mockBaseExtension
+        every { mockBaseExtension.externalNativeBuild.cmake } returns mockCmakeOptions
+        every { mockBaseExtension.defaultConfig } returns mockDefaultConfig
+        every { mockBaseExtension.ndkVersion } returns "29.0.13846066"
+        every { mockCmakeOptions.path } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
+        every { project.afterEvaluate(capture(projectActionSlot)) } returns Unit
+        every { project.exec(capture(execActionSlot)) } answers {
+            File(tempDir.toFile(), "ndk/29.0.13846066/source.properties").apply {
+                parentFile.mkdirs()
+                createNewFile()
+            }
+            mockExecResult
+        }
+        every { mockExecResult.assertNormalExitValue() } returns mockExecResult
+        every { mockExecSpec.commandLine(any<List<String>>()) } returns mockExecSpec
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+
+        verify { project.afterEvaluate(capture(projectActionSlot)) }
+        projectActionSlot.captured.execute(project)
+
+        execActionSlot.captured.execute(mockExecSpec)
+        verify(exactly = 1) { project.exec(any<Action<ExecSpec>>()) }
+        verify {
+            mockExecSpec.commandLine(
+                listOf(
+                    "/sdkmanager",
+                    "--sdk_root=${tempDir}",
+                    "--install",
+                    "ndk;29.0.13846066"
+                )
+            )
+        }
+        verify(exactly = 0) { mockCmakeOptions.path(any()) }
+        verify { mockDefaultConfig wasNot called }
+    }
+
+    @Test
+    fun `forceNdkDownload skips sdkmanager install when the requested ndk is already installed`() {
+        val project = mockk<Project>()
+        val mockCmakeOptions = mockk<CmakeOptions>()
+        val mockDefaultConfig = mockk<DefaultConfig>()
+        val mockBaseExtension = mockk<BaseExtension>()
+        every { project.extensions.findByType(BaseExtension::class.java) } returns mockBaseExtension
+        every { mockBaseExtension.externalNativeBuild.cmake } returns mockCmakeOptions
+        every { mockBaseExtension.defaultConfig } returns mockDefaultConfig
+        every { mockBaseExtension.ndkVersion } returns "29.0.13846066"
+        every { mockCmakeOptions.path } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns "29.0.13846066"
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+
+        verify(exactly = 0) { project.afterEvaluate(any<Action<Project>>()) }
+        verify(exactly = 0) { project.exec(any<Action<ExecSpec>>()) }
+        verify(exactly = 0) { mockCmakeOptions.path(any()) }
+        verify { mockDefaultConfig wasNot called }
+    }
+
+    @Test
+    fun `forceNdkDownload skips fallback when sdkmanager is unavailable but the requested ndk is already installed`() {
+        val project = mockk<Project>()
+        val mockCmakeOptions = mockk<CmakeOptions>()
+        val mockDefaultConfig = mockk<DefaultConfig>()
+        val mockBaseExtension = mockk<BaseExtension>()
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
+        every { project.extensions.findByType(BaseExtension::class.java) } returns mockBaseExtension
+        every { mockBaseExtension.externalNativeBuild.cmake } returns mockCmakeOptions
+        every { mockBaseExtension.defaultConfig } returns mockDefaultConfig
+        every { mockBaseExtension.ndkVersion } returns "29.0.13846066"
+        every { mockCmakeOptions.path } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns "29.0.13846066"
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+
+        verify(exactly = 0) { project.afterEvaluate(any<Action<Project>>()) }
+        verify(exactly = 0) { project.exec(any<Action<ExecSpec>>()) }
+        verify(exactly = 0) { mockCmakeOptions.path(any()) }
+        verify { mockDefaultConfig wasNot called }
+    }
+
+    @Test
+    fun `forceNdkDownload reads ndkVersion from ApplicationExtension when legacy extension does not expose it`() {
+        val project = mockk<Project>()
+        val mockCmakeOptions = mockk<CmakeOptions>()
+        val mockDefaultConfig = mockk<DefaultConfig>()
+        val mockBaseExtension = mockk<BaseExtension>()
+        val mockApplicationExtension = mockk<ApplicationExtension>()
+        every { project.extensions.findByType(BaseExtension::class.java) } returns mockBaseExtension
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns mockApplicationExtension
+        every { mockBaseExtension.externalNativeBuild.cmake } returns mockCmakeOptions
+        every { mockBaseExtension.defaultConfig } returns mockDefaultConfig
+        every { mockBaseExtension.ndkVersion } answers {
+            throw AssertionError("legacy ndkVersion should not be read when ApplicationExtension is available")
+        }
+        every { mockApplicationExtension.ndkVersion } returns "29.0.13846066"
+        every { mockCmakeOptions.path } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns "29.0.13846066"
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+
+        verify(exactly = 0) { project.afterEvaluate(any<Action<Project>>()) }
+        verify(exactly = 0) { project.exec(any<Action<ExecSpec>>()) }
+        verify(exactly = 0) { mockCmakeOptions.path(any()) }
+        verify { mockDefaultConfig wasNot called }
+    }
+
+    @Test
+    fun `forceNdkDownload throws when sdkmanager install does not produce the requested ndk`(
+        @TempDir tempDir: Path
+    ) {
+        val project = mockk<Project>()
+        val projectActionSlot = slot<Action<Project>>()
+        val mockExecResult = mockk<ExecResult>()
+        val mockCmakeOptions = mockk<CmakeOptions>()
+        val mockDefaultConfig = mockk<DefaultConfig>()
+        val mockBaseExtension = mockk<BaseExtension>()
+        every { project.extensions.findByType(BaseExtension::class.java) } returns mockBaseExtension
+        every { mockBaseExtension.externalNativeBuild.cmake } returns mockCmakeOptions
+        every { mockBaseExtension.defaultConfig } returns mockDefaultConfig
+        every { mockBaseExtension.ndkVersion } returns "29.0.13846066"
+        every { mockCmakeOptions.path } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns "/sdkmanager"
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns tempDir.toString()
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
+        every { project.afterEvaluate(capture(projectActionSlot)) } returns Unit
+        every { project.exec(any<Action<ExecSpec>>()) } returns mockExecResult
+        every { mockExecResult.assertNormalExitValue() } returns mockExecResult
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+
+        verify { project.afterEvaluate(capture(projectActionSlot)) }
+        assertThrows<GradleException> {
+            projectActionSlot.captured.execute(project)
+        }
+
+        verify(exactly = 0) { mockCmakeOptions.path(any()) }
+        verify { mockDefaultConfig wasNot called }
+    }
+
+    @Test
+    fun `forceNdkDownload skips when invoking the ndk metadata task`() {
+        val project = mockk<Project>()
+        val mockCmakeOptions = mockk<CmakeOptions>()
+        val mockDefaultConfig = mockk<DefaultConfig>()
+        val mockBaseExtension = mockk<BaseExtension>()
+        every { project.extensions.findByType(BaseExtension::class.java) } returns mockBaseExtension
+        every { mockBaseExtension.externalNativeBuild.cmake } returns mockCmakeOptions
+        every { mockBaseExtension.defaultConfig } returns mockDefaultConfig
+        every { mockCmakeOptions.path } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns null
+        every { project.gradle.startParameter.taskNames } returns listOf(FlutterPluginUtils.TASK_PRINT_NDK_VERSION)
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns mockk(relaxed = true)
+
+        FlutterPluginUtils.forceNdkDownload(project, "/base/path")
+
+        verify(exactly = 0) { mockCmakeOptions.path(any()) }
+        verify { mockDefaultConfig wasNot called }
+    }
+
+    @Test
+    fun `forceNdkDownload falls back when tool properties are present but sdkmanager is unavailable`() {
+        val project = mockk<Project>()
+        val mockCmakeOptions = mockk<CmakeOptions>()
+        val mockDefaultConfig = mockk<DefaultConfig>()
+        val mockDirectoryProperty = mockk<DirectoryProperty>()
+        val mockDirectory = mockk<Directory>()
+        val mockBaseExtension = mockk<BaseExtension>()
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
+        every { project.extensions.findByType(BaseExtension::class.java) } returns mockBaseExtension
+        every { mockBaseExtension.externalNativeBuild.cmake } returns mockCmakeOptions
+        every { mockBaseExtension.defaultConfig } returns mockDefaultConfig
+        every { mockBaseExtension.ndkVersion } returns "29.0.13846066"
+        every { mockCmakeOptions.path } returns null
+        every { mockCmakeOptions.path(any()) } returns Unit
+        every { mockCmakeOptions.buildStagingDirectory(any()) } returns Unit
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns "/sdk/root"
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns ""
+        every { project.gradle.startParameter.taskNames } returns emptyList()
+        every { project.layout.buildDirectory } returns mockDirectoryProperty
+        every { mockDirectoryProperty.dir(any<String>()) } returns mockDirectoryProperty
+        every { mockDirectoryProperty.get() } returns mockDirectory
+        every { mockDirectory.asFile.path } returns "/randomapp/build/app/"
+        val basePath = "/base/path"
+
+        val mockBuildType = mockk<com.android.build.gradle.internal.dsl.BuildType>()
+        every { mockBaseExtension.buildTypes.iterator() } returns mutableListOf(mockBuildType).iterator()
+        every { mockBuildType.name } returns "Debug"
+        every { mockBuildType.externalNativeBuild.cmake.arguments(any(), any(), any()) } returns Unit
+
+        FlutterPluginUtils.forceNdkDownload(project, basePath)
+
+        verify(exactly = 0) { project.afterEvaluate(any<Action<Project>>()) }
+        verify(exactly = 0) { project.exec(any<Action<ExecSpec>>()) }
+        verify(exactly = 1) {
+            mockCmakeOptions.path("$basePath/packages/flutter_tools/gradle/src/main/scripts/CMakeLists.txt")
+        }
+        verify(exactly = 1) { mockCmakeOptions.buildStagingDirectory(any()) }
+        verify(exactly = 1) {
+            mockBuildType.externalNativeBuild.cmake.arguments(
+                "-Wno-dev",
+                "--no-warn-unused-cli",
+                "-DCMAKE_BUILD_TYPE=Debug"
+            )
+        }
+    }
+
+    @Test
     fun `forceNdkDownload sets externalNativeBuild properties`() {
         val project = mockk<Project>()
         val mockCmakeOptions = mockk<CmakeOptions>()
         val mockDefaultConfig = mockk<DefaultConfig>()
         val mockDirectoryProperty = mockk<DirectoryProperty>()
         val mockDirectory = mockk<Directory>()
+        every { project.extensions.findByType(ApplicationExtension::class.java) } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_SDK_MANAGER_PATH) } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_ANDROID_SDK_ROOT) } returns null
+        every { project.findProperty(FlutterPluginUtils.PROP_INSTALLED_NDK_VERSIONS) } returns null
         every {
             project.extensions
                 .findByType(BaseExtension::class.java)!!
@@ -1681,6 +2000,29 @@ class FlutterPluginUtilsTest {
                 "--no-warn-unused-cli",
                 "-DCMAKE_BUILD_TYPE=Debug"
             )
+        }
+    }
+
+    @Test
+    fun `addTaskForPrintNdkVersion adds task for printing ndk version`() {
+        val project = mockk<Project>()
+        val androidExtension = mockk<ApplicationExtension>()
+        every { androidExtension.ndkVersion } returns "29.0.13846066"
+        every { project.extensions.getByType(ApplicationExtension::class.java) } returns androidExtension
+        every { project.tasks.register(any(), any<Action<Task>>()) } returns mockk()
+        val captureSlot = slot<Action<Task>>()
+
+        FlutterPluginUtils.addTaskForPrintNdkVersion(project)
+
+        verify { project.tasks.register("printNdkVersion", capture(captureSlot)) }
+        val mockTask = mockk<Task>()
+        every { mockTask.description = any() } returns Unit
+        every { mockTask.doLast(any<Action<Task>>()) } returns mockk()
+
+        captureSlot.captured.execute(mockTask)
+
+        verify {
+            mockTask.description = "Prints out the configured ndkVersion for this Android project"
         }
     }
 

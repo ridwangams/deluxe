@@ -39,6 +39,17 @@ object FlutterPluginUtils {
     internal const val PROP_LOCAL_ENGINE_BUILD_MODE = "local-engine-build-mode"
     internal const val PROP_TARGET_PLATFORM = "target-platform"
     internal const val PROP_DISABLE_ABI_FILTERING = "disable-abi-filtering"
+    internal const val PROP_SDK_MANAGER_PATH = "flutter.sdkManagerPath"
+    internal const val PROP_ANDROID_SDK_ROOT = "flutter.androidSdkRoot"
+    internal const val PROP_INSTALLED_NDK_VERSIONS = "flutter.installedNdkVersions"
+    internal const val TASK_PRINT_NDK_VERSION = "printNdkVersion"
+    internal const val NDK_VERSION_OUTPUT_PREFIX = "NdkVersion: "
+
+    private data class ToolNdkProvisioningProperties(
+        val androidSdkRoot: String,
+        val installedNdkVersions: Set<String>,
+        val sdkManagerPath: String?
+    )
 
     /**
      * The URL for documentation for general information on migration to built-in Kotlin.
@@ -500,6 +511,10 @@ object FlutterPluginUtils {
     internal fun getAndroidApplicationExtension(project: Project): ApplicationExtension =
         project.extensions.getByType(ApplicationExtension::class.java)
 
+    internal fun getConfiguredNdkVersion(project: Project): String? =
+        project.extensions.findByType(ApplicationExtension::class.java)?.ndkVersion
+            ?: getLegacyAndroidExtension(project).ndkVersion
+
     /**
      * Expected format of getAndroidExtension(project).compileSdkVersion is a string of the form
      * `android-` followed by either the numeric version, e.g. `android-35`, or a preview version,
@@ -703,9 +718,8 @@ object FlutterPluginUtils {
             // TODO(gmackall): We can remove this elvis when our minimum AGP is >= 8.2.
             //  This value (ndkVersion) is nullable on AGP versions below that.
             //  See https://developer.android.com/reference/tools/gradle-api/8.1/com/android/build/api/dsl/CommonExtension#ndkVersion().
-            @Suppress("USELESS_ELVIS")
             val projectNdkVersion: String =
-                getLegacyAndroidExtension(project).ndkVersion ?: ndkVersionIfUnspecified
+                getConfiguredNdkVersion(project) ?: ndkVersionIfUnspecified
             var maxPluginNdkVersion = projectNdkVersion
             var numProcessedPlugins = pluginList.size
             val pluginsWithHigherSdkVersion = mutableListOf<PluginVersionPair>()
@@ -734,9 +748,8 @@ object FlutterPluginUtils {
                     // TODO(gmackall): We can remove this elvis when our minimum AGP is >= 8.2.
                     //  This value (ndkVersion) is nullable on AGP versions below that.
                     //  See https://developer.android.com/reference/tools/gradle-api/8.1/com/android/build/api/dsl/CommonExtension#ndkVersion().
-                    @Suppress("USELESS_ELVIS")
                     val pluginNdkVersion: String =
-                        getLegacyAndroidExtension(pluginProject).ndkVersion ?: ndkVersionIfUnspecified
+                        getConfiguredNdkVersion(pluginProject) ?: ndkVersionIfUnspecified
                     maxPluginNdkVersion =
                         VersionUtils.mostRecentSemanticVersion(
                             pluginNdkVersion,
@@ -787,6 +800,10 @@ object FlutterPluginUtils {
         gradleProject: Project,
         flutterSdkRootPath: String
     ) {
+        if (isFlutterAppProject(gradleProject) && isInvokingMetadataNdkVersionTask(gradleProject)) {
+            return
+        }
+
         // If the project is already configuring a native build, we don't need to do anything.
         val gradleProjectAndroidExtension = getLegacyAndroidExtension(gradleProject)
         val forcingNotRequired: Boolean =
@@ -795,7 +812,103 @@ object FlutterPluginUtils {
             return
         }
 
-        // Otherwise, point to an empty CMakeLists.txt, and ignore associated warnings.
+        val toolNdkProvisioningProperties = getToolNdkProvisioningProperties(gradleProject)
+        if (toolNdkProvisioningProperties != null) {
+            val configuredNdkVersion = getConfiguredNdkVersion(gradleProject)
+            if (
+                !configuredNdkVersion.isNullOrBlank() &&
+                toolNdkProvisioningProperties.installedNdkVersions.contains(configuredNdkVersion)
+            ) {
+                return
+            }
+            if (toolNdkProvisioningProperties.sdkManagerPath == null) {
+                configureSyntheticExternalNativeBuildFallback(
+                    gradleProject = gradleProject,
+                    flutterSdkRootPath = flutterSdkRootPath
+                )
+                return
+            }
+            gradleProject.afterEvaluate {
+                val handledByToolProvisioning = maybeHandleToolNdkProvisioning(
+                    gradleProject = gradleProject,
+                    toolNdkProvisioningProperties = toolNdkProvisioningProperties
+                )
+                if (!handledByToolProvisioning) {
+                    configureSyntheticExternalNativeBuildFallback(
+                        gradleProject = gradleProject,
+                        flutterSdkRootPath = flutterSdkRootPath
+                    )
+                }
+            }
+            return
+        }
+
+        configureSyntheticExternalNativeBuildFallback(
+            gradleProject = gradleProject,
+            flutterSdkRootPath = flutterSdkRootPath
+        )
+    }
+
+    private fun getToolNdkProvisioningProperties(project: Project): ToolNdkProvisioningProperties? {
+        val androidSdkRoot = project.findProperty(PROP_ANDROID_SDK_ROOT)?.toString() ?: return null
+        val installedNdkVersions =
+            project.findProperty(PROP_INSTALLED_NDK_VERSIONS)
+                ?.toString()
+                ?.split(",")
+                ?.map(String::trim)
+                ?.filter(String::isNotEmpty)
+                ?.toSet() ?: return null
+        val sdkManagerPath = project.findProperty(PROP_SDK_MANAGER_PATH)?.toString()
+        return ToolNdkProvisioningProperties(
+            androidSdkRoot = androidSdkRoot,
+            installedNdkVersions = installedNdkVersions,
+            sdkManagerPath = sdkManagerPath
+        )
+    }
+
+    private fun maybeHandleToolNdkProvisioning(
+        gradleProject: Project,
+        toolNdkProvisioningProperties: ToolNdkProvisioningProperties
+    ): Boolean {
+        val configuredNdkVersion = getConfiguredNdkVersion(gradleProject)
+        if (configuredNdkVersion.isNullOrBlank()) {
+            return false
+        }
+
+        if (toolNdkProvisioningProperties.installedNdkVersions.contains(configuredNdkVersion)) {
+            return true
+        }
+
+        val sdkManagerPath = toolNdkProvisioningProperties.sdkManagerPath ?: return false
+        gradleProject.exec {
+            commandLine(
+                listOf(
+                    sdkManagerPath,
+                    "--sdk_root=${toolNdkProvisioningProperties.androidSdkRoot}",
+                    "--install",
+                    "ndk;$configuredNdkVersion"
+                )
+            )
+        }.assertNormalExitValue()
+
+        val installedNdkMarker =
+            File(
+                File(File(toolNdkProvisioningProperties.androidSdkRoot, "ndk"), configuredNdkVersion),
+                "source.properties"
+            )
+        if (!installedNdkMarker.exists()) {
+            throw GradleException(
+                "Android sdkmanager did not install NDK $configuredNdkVersion into ${toolNdkProvisioningProperties.androidSdkRoot}."
+            )
+        }
+        return true
+    }
+
+    private fun configureSyntheticExternalNativeBuildFallback(
+        gradleProject: Project,
+        flutterSdkRootPath: String
+    ) {
+        val gradleProjectAndroidExtension = getLegacyAndroidExtension(gradleProject)
         gradleProjectAndroidExtension.externalNativeBuild.cmake.path(
             "$flutterSdkRootPath/packages/flutter_tools/gradle/src/main/scripts/CMakeLists.txt"
         )
@@ -828,6 +941,13 @@ object FlutterPluginUtils {
             )
         }
     }
+
+    @JvmStatic
+    @JvmName("isInvokingMetadataNdkVersionTask")
+    internal fun isInvokingMetadataNdkVersionTask(project: Project): Boolean =
+        project.gradle.startParameter.taskNames.any { taskName ->
+            taskName == TASK_PRINT_NDK_VERSION || taskName.endsWith(":$TASK_PRINT_NDK_VERSION")
+        }
 
     @JvmStatic
     @JvmName("isFlutterAppProject")
@@ -957,6 +1077,27 @@ object FlutterPluginUtils {
                 variantNames.get().forEach { name ->
                     println("BuildVariant: $name")
                 }
+            }
+        }
+    }
+
+    // Add a task that can be called on Flutter projects that prints the effective ndkVersion
+    // configured for the Android app.
+    //
+    // This task prints the version in this format:
+    //
+    // NdkVersion: 28.2.13676358
+    //
+    // Format of the output of this task is kept for diagnostics and targeted testing.
+    @JvmStatic
+    @JvmName("addTaskForPrintNdkVersion")
+    internal fun addTaskForPrintNdkVersion(project: Project) {
+        val androidExtension = getAndroidApplicationExtension(project)
+        project.tasks.register(TASK_PRINT_NDK_VERSION) {
+            description = "Prints out the configured ndkVersion for this Android project"
+            doLast {
+                val configuredNdkVersion = androidExtension.ndkVersion
+                println("$NDK_VERSION_OUTPUT_PREFIX$configuredNdkVersion")
             }
         }
     }
