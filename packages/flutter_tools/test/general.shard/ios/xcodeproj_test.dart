@@ -267,6 +267,13 @@ void main() {
   });
 
   testWithoutContext('xcrun runs natively on arm64', () {
+    final xcodeProjectInterpreter = XcodeProjectInterpreter(
+      logger: logger,
+      fileSystem: fileSystem,
+      platform: platform,
+      processManager: fakeProcessManager,
+      analytics: const NoOpAnalytics(),
+    );
     fakeProcessManager.addCommands(const <FakeCommand>[kWhichSysctlCommand, kARMCheckCommand]);
 
     expect(xcodeProjectInterpreter.xcrunCommand(), <String>['/usr/bin/arch', '-arm64e', 'xcrun']);
@@ -280,7 +287,7 @@ void main() {
 
       fakeProcessManager.addCommands(<FakeCommand>[
         kWhichSysctlCommand,
-        const FakeCommand(command: <String>['sysctl', 'hw.optional.arm64'], exitCode: 1),
+        kx64CheckCommand,
         kFindProcessResolvePackagesCommand,
         kResolvePackagesCommand,
         FakeCommand(
