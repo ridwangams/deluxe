@@ -4,6 +4,10 @@
 
 import 'package:dds/dap.dart';
 
+// SECURITY NOTE: `customTool` is retained for protocol compatibility but is
+// ignored by the debug adapters. Client-provided executables must never be
+// invoked directly.
+
 /// An implementation of [AttachRequestArguments] that includes all fields used by the Flutter debug adapter.
 ///
 /// This class represents the data passed from the client editor to the debug
@@ -47,22 +51,10 @@ class FlutterAttachRequestArguments extends DartCommonLaunchAttachRequestArgumen
   /// Arguments to be passed to the tool that will run [program] (for example, the VM or Flutter tool).
   final List<String>? toolArgs;
 
-  /// An optional tool to run instead of "flutter".
-  ///
-  /// In combination with [customToolReplacesArgs] allows invoking a custom
-  /// tool instead of "flutter" to launch scripts/tests. The custom tool must be
-  /// completely compatible with the tool/command it is replacing.
-  ///
-  /// This field should be a full absolute path if the tool may not be available
-  /// in `PATH`.
+  /// Legacy protocol field retained for compatibility only.
   final String? customTool;
 
-  /// The number of arguments to delete from the beginning of the argument list
-  /// when invoking [customTool].
-  ///
-  /// For example, setting [customTool] to `flutter_test_wrapper` and
-  /// `customToolReplacesArgs` to `1` for a test run would invoke
-  /// `flutter_test_wrapper foo_test.dart` instead of `flutter test foo_test.dart`.
+  /// Legacy protocol field retained for compatibility only.
   final int? customToolReplacesArgs;
 
   /// The VM Service URI of the running Flutter app to connect to.
@@ -81,10 +73,10 @@ class FlutterAttachRequestArguments extends DartCommonLaunchAttachRequestArgumen
   @override
   Map<String, Object?> toJson() => <String, Object?>{
     ...super.toJson(),
-    'toolArgs': ?toolArgs,
-    'customTool': ?customTool,
-    'customToolReplacesArgs': ?customToolReplacesArgs,
-    'vmServiceUri': ?vmServiceUri,
+    if (toolArgs != null) 'toolArgs': toolArgs,
+    if (customTool != null) 'customTool': customTool,
+    if (customToolReplacesArgs != null) 'customToolReplacesArgs': customToolReplacesArgs,
+    if (vmServiceUri != null) 'vmServiceUri': vmServiceUri,
   };
 }
 
@@ -141,32 +133,20 @@ class FlutterLaunchRequestArguments extends DartCommonLaunchAttachRequestArgumen
   /// Arguments to be passed to the tool that will run [program] (for example, the VM or Flutter tool).
   final List<String>? toolArgs;
 
-  /// An optional tool to run instead of "flutter".
-  ///
-  /// In combination with [customToolReplacesArgs] allows invoking a custom
-  /// tool instead of "flutter" to launch scripts/tests. The custom tool must be
-  /// completely compatible with the tool/command it is replacing.
-  ///
-  /// This field should be a full absolute path if the tool may not be available
-  /// in `PATH`.
+  /// Legacy protocol field retained for compatibility only.
   final String? customTool;
 
-  /// The number of arguments to delete from the beginning of the argument list
-  /// when invoking [customTool].
-  ///
-  /// For example, setting [customTool] to `flutter_test_wrapper` and
-  /// `customToolReplacesArgs` to `1` for a test run would invoke
-  /// `flutter_test_wrapper foo_test.dart` instead of `flutter test foo_test.dart`.
+  /// Legacy protocol field retained for compatibility only.
   final int? customToolReplacesArgs;
 
   @override
   Map<String, Object?> toJson() => <String, Object?>{
     ...super.toJson(),
-    'noDebug': ?noDebug,
-    'program': ?program,
-    'args': ?args,
-    'toolArgs': ?toolArgs,
-    'customTool': ?customTool,
-    'customToolReplacesArgs': ?customToolReplacesArgs,
+    if (noDebug != null) 'noDebug': noDebug,
+    if (program != null) 'program': program,
+    if (args != null) 'args': args,
+    if (toolArgs != null) 'toolArgs': toolArgs,
+    if (customTool != null) 'customTool': customTool,
+    if (customToolReplacesArgs != null) 'customToolReplacesArgs': customToolReplacesArgs,
   };
 }
