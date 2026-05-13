@@ -1036,33 +1036,14 @@ void Canvas::DrawRoundSuperellipse(const RoundSuperellipse& round_superellipse,
   entity.SetBlendMode(paint.blend_mode);
 
   if (renderer_.GetContext()->GetFlags().use_sdfs &&
-      IsCompatibleWithSDFRendering(paint) &&
-      round_superellipse.GetRadii().AreAllCornersSame()) {
+      IsCompatibleWithSDFRendering(paint)) {
     auto round_superellipse_params = RoundSuperellipseParam::MakeBoundsRadii(
         round_superellipse.GetBounds(), round_superellipse.GetRadii());
-
-    RoundSuperellipseParam::Octant octant_top =
-        round_superellipse_params.top_right.top;
-    RoundSuperellipseParam::Octant octant_right =
-        round_superellipse_params.top_right.right;
-
-    auto adjusted_radii = RoundingRadii::MakeRadii(
-        Size(octant_top.circle_radius, octant_right.circle_radius));
 
     auto params = UberSDFParameters::MakeRoundedSuperellipse(
         /*color=*/paint.color,
         /*bounds=*/round_superellipse.GetBounds(),
-        /*superellipse_degree=*/Point(octant_top.se_n, octant_right.se_n),
-        /*superellipse_a=*/Point(octant_top.se_a, octant_right.se_a),
-        /*radii=*/adjusted_radii,
-        /*corner_angle_span=*/
-        Point(octant_top.circle_max_angle.radians,
-              octant_right.circle_max_angle.radians),
-        /*corner_circle_center_top=*/octant_top.circle_center,
-        /*corner_circle_center_right=*/octant_right.circle_center,
-        /*superellipse_c=*/octant_top.se_a - octant_right.se_a,
-        /*superellipse_scale=*/
-        Point(round_superellipse_params.top_right.signed_scale.Abs()),
+        /*round_superellipse_params=*/round_superellipse_params,
         /*stroke=*/paint.GetStroke());
 
     AddRenderSDFEntityToCurrentPass(paint, params);

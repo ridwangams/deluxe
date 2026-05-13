@@ -11,6 +11,7 @@
 #include "impeller/geometry/point.h"
 #include "impeller/geometry/rect.h"
 #include "impeller/geometry/round_rect.h"
+#include "impeller/geometry/round_superellipse_param.h"
 #include "impeller/geometry/stroke_parameters.h"
 #include "impeller/geometry/vector.h"
 
@@ -28,6 +29,7 @@ struct UberSDFParameters {
     kRect,
     kOval,
     kRoundedRect,
+    kRoundedSuperellipseSymmetric,
     kRoundedSuperellipse,
   };
 
@@ -54,18 +56,11 @@ struct UberSDFParameters {
       const RoundingRadii& radii,
       std::optional<StrokeParameters> stroke);
 
-  /// Creates UberSDFParameters for a symmetric round superellipse.
+  /// Creates UberSDFParameters for an asymmetric round superellipse.
   static UberSDFParameters MakeRoundedSuperellipse(
       Color color,
-      Rect bounds,
-      Point superellipse_degree,
-      Point superellipse_a,
-      RoundingRadii radii,
-      Point corner_angle_span,
-      Point corner_circle_center_top,
-      Point corner_circle_center_right,
-      Scalar superellipse_c,
-      Point superellipse_scale,
+      const Rect& bounds,
+      const RoundSuperellipseParam& round_superellipse_params,
       std::optional<StrokeParameters> stroke);
 
   /// The type of shape to render.
@@ -85,32 +80,75 @@ struct UberSDFParameters {
   /// The stroke parameters. If std::nullopt, the shape is filled.
   std::optional<StrokeParameters> stroke;
 
-  /// The corner radii for a rounded shapes.
-  ///
-  /// For RoundSuperellipse, the 'width' component holds the top-octant radius
-  /// and the 'height' component holds the right-octant radius.
-  RoundingRadii radii;
+  /// The degree (n) of the superellipse curve for the top octant of each
+  /// quadrant.
+  Vector4 superellipse_degrees_top;
 
-  /// The degrees of the top (.x) and right (.y) octants of a RoundSuperellipse.
-  Point superellipse_degree;
+  /// The degree (n) of the superellipse curve for the right octant of each
+  /// quadrant.
+  Vector4 superellipse_degrees_right;
 
-  /// The semi-axes of the top (.x) and right (.y) superellipse segments.
-  Point superellipse_a;
+  /// The semi-axis length of the superellipse curve for the top octant of each
+  /// quadrant.
+  Vector4 superellipse_semi_axes_top;
 
-  /// The spans of the top (.x) and right (.y) circular arcs.
-  Point corner_angle_span;
+  /// The semi-axis length of the superellipse curve for the right octant of
+  /// each quadrant.
+  Vector4 superellipse_semi_axes_right;
 
-  /// The center of the top circular arc in a RoundSuperellipse.
-  Point corner_circle_center_top;
+  /// The angular span of the circular cap for the top octant of each quadrant.
+  Vector4 angle_spans_top;
 
-  /// The center of the right circular arc in a RoundSuperellipse.
-  Point corner_circle_center_right;
+  /// The angular span of the circular cap for the right octant of each
+  /// quadrant.
+  Vector4 angle_spans_right;
 
-  /// The offset of the octants in a RoundSuperellipse.
-  Scalar superellipse_c;
+  /// The geometric offset 'c' used to connect the two octants of each quadrant.
+  Vector4 octant_offsets_c;
 
-  /// The scale of the superellipse.
-  Point superellipse_scale;
+  /// The horizontal corner radii for rounded shapes and circular caps of
+  /// superellipses.
+  Vector4 radii_width;
+
+  /// The vertical corner radii for rounded shapes and circular caps of
+  /// superellipses.
+  Vector4 radii_height;
+
+  /// The X coordinates of the circular cap centers for the top octant of each
+  /// quadrant.
+  Vector4 circle_centers_top_x;
+
+  /// The Y coordinates of the circular cap centers for the top octant of each
+  /// quadrant.
+  Vector4 circle_centers_top_y;
+
+  /// The X coordinates of the circular cap centers for the right octant of each
+  /// quadrant.
+  Vector4 circle_centers_right_x;
+
+  /// The Y coordinates of the circular cap centers for the right octant of each
+  /// quadrant.
+  Vector4 circle_centers_right_y;
+
+  /// The X scaling factors used to transform normalized superellipses to their
+  /// true size.
+  Vector4 superellipse_scales_x;
+
+  /// The Y scaling factors used to transform normalized superellipses to their
+  /// true size.
+  Vector4 superellipse_scales_y;
+
+  /// The X coordinates of the geometric centers for each of the four corner
+  /// quadrants.
+  Vector4 quadrant_centers_x;
+
+  /// The Y coordinates of the geometric centers for each of the four corner
+  /// quadrants.
+  Vector4 quadrant_centers_y;
+
+  /// The local coordinate split points (top, bottom, left, right) dividing the
+  /// quadrants.
+  Vector4 quadrant_splits;
 };
 
 }  // namespace impeller
