@@ -368,6 +368,36 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
     invoke1<List<ui.FrameTiming>>(_onReportTimings, _onReportTimingsZone, timings);
   }
 
+  /// A callback invoked when a new frame is available for a texture.
+  @override
+  ui.TextureFrameAvailableCallback? get onTextureFrameAvailable => _onTextureFrameAvailable;
+  ui.TextureFrameAvailableCallback? _onTextureFrameAvailable;
+  Zone _onTextureFrameAvailableZone = Zone.root;
+  @override
+  set onTextureFrameAvailable(ui.TextureFrameAvailableCallback? callback) {
+    _onTextureFrameAvailable = callback;
+    _onTextureFrameAvailableZone = Zone.current;
+  }
+
+  void invokeOnTextureFrameAvailable(int textureId) {
+    invoke1<int>(_onTextureFrameAvailable, _onTextureFrameAvailableZone, textureId);
+  }
+
+  /// Called from the engine to force repaint of all views on the next frame.
+  @override
+  ui.MarkAllViewsDirtyCallback? get onMarkAllViewsDirty => _onMarkAllViewsDirty;
+  ui.MarkAllViewsDirtyCallback? _onMarkAllViewsDirty;
+  Zone _onMarkAllViewsDirtyZone = Zone.root;
+  @override
+  set onMarkAllViewsDirty(ui.MarkAllViewsDirtyCallback? callback) {
+    _onMarkAllViewsDirty = callback;
+    _onMarkAllViewsDirtyZone = Zone.current;
+  }
+
+  void markAllViewsDirty() {
+    invoke(onMarkAllViewsDirty, _onMarkAllViewsDirtyZone);
+  }
+
   @override
   void sendPlatformMessage(
     String name,

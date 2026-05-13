@@ -262,7 +262,37 @@ class RenderView extends RenderObject with RenderObjectWithChildMixin<RenderBox>
     assert(_rootTransform != null);
   }
 
+  /// Whether [prepareInitialFrame] has been called on this render view.
+  ///
+  /// This is true after the first call to [prepareInitialFrame], which sets up
+  /// the initial layout and paint for the view. Before this is true, the view
+  /// cannot be composited.
+  bool get hasPreparedInitialFrame => _rootTransform != null;
+
   Matrix4? _rootTransform;
+
+  /// Whether this view must be composited on the next frame regardless of
+  /// whether any of its descendant render objects are dirty.
+  ///
+  /// The binding sets this to true when the view is added, after a hot
+  /// reload, and when the app returns from a backgrounded lifecycle state.
+  /// It is cleared after a successful composite in a non-warm-up frame.
+  bool get requiresCompositing => _requiresCompositing;
+  bool _requiresCompositing = false;
+
+  /// Marks this view as requiring a composite on the next frame even if no
+  /// descendant render objects are dirty.
+  void markRequiresCompositing() {
+    _requiresCompositing = true;
+  }
+
+  /// Clears the [requiresCompositing] flag.
+  ///
+  /// Called by the binding once this view has been composited in a
+  /// non-warm-up frame.
+  void clearRequiresCompositing() {
+    _requiresCompositing = false;
+  }
 
   TransformLayer _updateMatricesAndCreateNewRootLayer() {
     assert(hasConfiguration);
