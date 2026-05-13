@@ -2135,19 +2135,14 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
     }
   }
 
-  /// Updates the internal selection state after a [SelectionEvent] that
-  /// selects a boundary such as: [SelectWordSelectionEvent],
-  /// [SelectParagraphSelectionEvent], and [SelectAllSelectionEvent].
-  ///
-  /// Call this method after determining the new selection as a result of
-  /// a [SelectionEvent] that selects a boundary. The [currentSelectionStartIndex]
-  /// and [currentSelectionEndIndex] should be set to valid values at the time
-  /// this method is called.
-  ///
-  /// Subclasses should call [clearInternalSelectionStateForSelectable] to clean up any state
-  /// added by this method, for example when removing a [Selectable] from this delegate.
-  @protected
+  // handleSelectAll, handleSelectWord, and handleSelectParagraph are inherited
+  // from MultiSelectableSelectionContainerDelegate, which calls
+  // didReceiveSelectionBoundaryEvents() after each. The override in this class
+  // adds event-receipt tracking and edge location capture on top of the base
+  // origin capture.
+  @override
   void didReceiveSelectionBoundaryEvents() {
+    super.didReceiveSelectionBoundaryEvents();
     if (currentSelectionStartIndex == -1 || currentSelectionEndIndex == -1) {
       return;
     }
@@ -2235,27 +2230,6 @@ class StaticSelectionContainerDelegate extends MultiSelectableSelectionContainer
   void remove(Selectable selectable) {
     clearInternalSelectionStateForSelectable(selectable);
     super.remove(selectable);
-  }
-
-  @override
-  SelectionResult handleSelectAll(SelectAllSelectionEvent event) {
-    final SelectionResult result = super.handleSelectAll(event);
-    didReceiveSelectionBoundaryEvents();
-    return result;
-  }
-
-  @override
-  SelectionResult handleSelectWord(SelectWordSelectionEvent event) {
-    final SelectionResult result = super.handleSelectWord(event);
-    didReceiveSelectionBoundaryEvents();
-    return result;
-  }
-
-  @override
-  SelectionResult handleSelectParagraph(SelectParagraphSelectionEvent event) {
-    final SelectionResult result = super.handleSelectParagraph(event);
-    didReceiveSelectionBoundaryEvents();
-    return result;
   }
 
   @override
@@ -2409,6 +2383,23 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
 
   bool _extendSelectionInProgress = false;
 
+  // Origin selection boundary tracking.
+  //
+  // When a word or paragraph is selected, these fields record which selectables
+  // are part of the origin boundary and the positions of its edges. This
+  // boundary is used and maintained in subsequent selection changes as an anchor
+  // point for the selection.
+  final Set<Selectable> _originSelectables = <Selectable>{};
+  Selectable? _originStartSelectable;
+  Offset? _originStartLocalPosition;
+  Selectable? _originEndSelectable;
+  Offset? _originEndLocalPosition;
+  // The content-relative offsets of the origin boundary on the start/end
+  // selectables. Used to detect when the selection has collapsed at the
+  // origin boundary during paragraph-granularity drags.
+  int? _originStartOffset;
+  int? _originEndOffset;
+
   @override
   void add(Selectable selectable) {
     assert(!selectables.contains(selectable));
@@ -2521,6 +2512,15 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
 
   void _removeSelectable(Selectable selectable) {
     assert(selectables.contains(selectable), 'The selectable is not in this registrar.');
+    _originSelectables.remove(selectable);
+    if (_originStartSelectable == selectable) {
+      _originStartSelectable = null;
+      _originStartLocalPosition = null;
+    }
+    if (_originEndSelectable == selectable) {
+      _originEndSelectable = null;
+      _originEndLocalPosition = null;
+    }
     final int index = selectables.indexOf(selectable);
     selectables.removeAt(index);
     if (index <= currentSelectionEndIndex) {
@@ -2530,6 +2530,21 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
       currentSelectionStartIndex -= 1;
     }
     selectable.removeListener(_handleSelectableGeometryChange);
+  }
+
+  /// Whether the given [selectable] is part of the origin selection boundary.
+  @protected
+  bool isOriginSelectable(Selectable selectable) => _originSelectables.contains(selectable);
+
+  /// Clears all origin selection boundary tracking state.
+  void _clearOriginSelectables() {
+    _originSelectables.clear();
+    _originStartSelectable = null;
+    _originStartLocalPosition = null;
+    _originEndSelectable = null;
+    _originEndLocalPosition = null;
+    _originStartOffset = null;
+    _originEndOffset = null;
   }
 
   /// Called when this delegate finishes updating the [Selectable]s.
@@ -2943,6 +2958,9 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
       if (index >= skipStart && index <= skipEnd) {
         continue;
       }
+      if (_originSelectables.contains(selectables[index])) {
+        continue;
+      }
       dispatchSelectionEventToChild(selectables[index], const ClearSelectionEvent());
     }
   }
@@ -2955,6 +2973,7 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
     }
     currentSelectionStartIndex = 0;
     currentSelectionEndIndex = selectables.length - 1;
+    didReceiveSelectionBoundaryEvents();
     return SelectionResult.none;
   }
 
@@ -2966,6 +2985,55 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
         continue;
       }
       dispatchSelectionEventToChild(selectables[i], const ClearSelectionEvent());
+    }
+  }
+
+  /// Called after a boundary selection event ([SelectWordSelectionEvent],
+  /// [SelectParagraphSelectionEvent], or [SelectAllSelectionEvent]) has been
+  /// handled and [currentSelectionStartIndex]/[currentSelectionEndIndex] have
+  /// been set.
+  ///
+  /// The base implementation captures origin selection boundary state for the
+  /// selection anchoring feature. Subclasses that override this method must
+  /// call super.
+  @protected
+  @mustCallSuper
+  void didReceiveSelectionBoundaryEvents() {
+    _captureOriginState();
+  }
+
+  void _captureOriginState() {
+    _clearOriginSelectables();
+    if (currentSelectionStartIndex == -1 || currentSelectionEndIndex == -1) {
+      return;
+    }
+    final int start = min(currentSelectionStartIndex, currentSelectionEndIndex);
+    final int end = max(currentSelectionStartIndex, currentSelectionEndIndex);
+    for (var i = start; i <= end; i++) {
+      _originSelectables.add(selectables[i]);
+    }
+    // Capture the origin boundary edge positions in local coordinates.
+    // These are converted to global on demand so they remain valid after scroll.
+    final Selectable startSelectable = selectables[start];
+    final SelectionPoint? startPoint = startSelectable.value.startSelectionPoint;
+    if (startPoint != null) {
+      _originStartSelectable = startSelectable;
+      _originStartLocalPosition = startPoint.localPosition + Offset(0, -startPoint.lineHeight / 2);
+    }
+    final Selectable endSelectable = selectables[end];
+    final SelectionPoint? endPoint = endSelectable.value.endSelectionPoint;
+    if (endPoint != null) {
+      _originEndSelectable = endSelectable;
+      _originEndLocalPosition = endPoint.localPosition + Offset(0, -endPoint.lineHeight / 2);
+    }
+    // Capture the content-relative offsets of the origin boundary.
+    final SelectedContentRange? startRange = startSelectable.getSelection();
+    if (startRange != null) {
+      _originStartOffset = min(startRange.startOffset, startRange.endOffset);
+    }
+    final SelectedContentRange? endRange = endSelectable.getSelection();
+    if (endRange != null) {
+      _originEndOffset = max(endRange.startOffset, endRange.endOffset);
     }
   }
 
@@ -3050,19 +3118,24 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
   /// [SelectWordSelectionEvent.globalPosition].
   @protected
   SelectionResult handleSelectWord(SelectWordSelectionEvent event) {
-    return _handleSelectBoundary(event);
+    final SelectionResult result = _handleSelectBoundary(event);
+    didReceiveSelectionBoundaryEvents();
+    return result;
   }
 
   /// Selects a paragraph in a [Selectable] at the location
   /// [SelectParagraphSelectionEvent.globalPosition].
   @protected
   SelectionResult handleSelectParagraph(SelectParagraphSelectionEvent event) {
-    return _handleSelectBoundary(event);
+    final SelectionResult result = _handleSelectBoundary(event);
+    didReceiveSelectionBoundaryEvents();
+    return result;
   }
 
   /// Removes the selection of all [Selectable]s this delegate manages.
   @protected
   SelectionResult handleClearSelection(ClearSelectionEvent event) {
+    _clearOriginSelectables();
     for (final Selectable selectable in selectables) {
       dispatchSelectionEventToChild(selectable, event);
     }
@@ -3211,6 +3284,7 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
 
   @override
   void dispose() {
+    _clearOriginSelectables();
     for (final Selectable selectable in selectables) {
       selectable.removeListener(_handleSelectableGeometryChange);
     }
@@ -3233,9 +3307,185 @@ abstract class MultiSelectableSelectionContainerDelegate extends SelectionContai
   ///
   /// Override this method if subclasses need to generate additional events or
   /// treatments prior to sending the [SelectionEvent].
+  ///
+  /// For origin selectables during selection boundary drags (word/paragraph
+  /// granularity), this method dispatches a corrective edge event after the
+  /// original event to maintain the origin boundary anchor.
   @protected
   SelectionResult dispatchSelectionEventToChild(Selectable selectable, SelectionEvent event) {
-    return selectable.dispatchSelectionEvent(event);
+    final SelectionResult result = selectable.dispatchSelectionEvent(event);
+    if (!_isApplyingOriginCorrection &&
+        event is SelectionEdgeUpdateEvent &&
+        event.granularity != TextGranularity.character &&
+        _originSelectables.contains(selectable)) {
+      _correctOriginSelectable(selectable, event, result);
+    }
+    return result;
+  }
+
+  // Prevents recursive origin correction across nested delegates.
+  //
+  // When an outer delegate's corrective event propagates through an inner
+  // delegate (e.g., SelectableRegion → Text widget → fragment), the inner
+  // delegate must not fire its own correction for the outer's corrective event.
+  static bool _isApplyingOriginCorrection = false;
+
+  /// Dispatches a corrective edge event to an origin selectable to maintain
+  /// the origin selection boundary anchor.
+  ///
+  /// After the moving edge is updated normally, this method sets the static
+  /// (anchor) edge to the appropriate origin boundary position. Which boundary
+  /// end is used as the anchor depends on the selection direction:
+  ///
+  /// * Forward selection (end ≥ start): anchor at origin start
+  /// * Inverted selection (end < start): anchor at origin end
+  void _correctOriginSelectable(
+    Selectable selectable,
+    SelectionEdgeUpdateEvent event,
+    SelectionResult dispatchResult,
+  ) {
+    _isApplyingOriginCorrection = true;
+    try {
+      _correctOriginSelectableImpl(selectable, event, dispatchResult);
+    } finally {
+      debugPrint(
+        '$currentSelectionStartIndex, $currentSelectionEndIndex setting _isApplyingOriginCorrection to false in $this',
+      );
+      _isApplyingOriginCorrection = false;
+    }
+  }
+
+  void _correctOriginSelectableImpl(
+    Selectable selectable,
+    SelectionEdgeUpdateEvent event,
+    SelectionResult dispatchResult,
+  ) {
+    // If the selectable lost its selection entirely, restore it.
+    if (!selectable.value.hasSelection) {
+      selectable.dispatchSelectionEvent(const SelectAllSelectionEvent());
+      return;
+    }
+    final SelectedContentRange? range = selectable.getSelection();
+    if (range == null) {
+      return;
+    }
+    if (_originStartSelectable == null ||
+        _originStartLocalPosition == null ||
+        _originEndSelectable == null ||
+        _originEndLocalPosition == null) {
+      return;
+    }
+    debugPrint(
+      'start of _correctOriginSelectable $this $currentSelectionStartIndex, $currentSelectionEndIndex',
+    );
+    final isEndEdge = event.type == SelectionEventType.endEdgeUpdate;
+    // Compute the corrective direction from the origin selectable's own
+    // response to the original event. This is the geometric truth from this
+    // selectable, so it does not depend on the (possibly-stale) selection
+    // indices being read while another origin selectable is mid-iteration.
+    //
+    //  * `next`     — cursor is past this selectable in reading order; for
+    //                 end-edge update that means the moving end is past
+    //                 origin → forward; for start-edge update, start is
+    //                 past origin → inverted.
+    //  * `previous` — cursor is before this selectable; opposite of `next`.
+    //  * `end` / `pending` / `none` — cursor lands within this selectable
+    //                 (or the selectable can't decide). Use offset
+    //                 comparison if this is the origin start/end selectable;
+    //                 otherwise (only possible for multi-selectable origins)
+    //                 fall back to the committed indices.
+    final bool forwardSelection;
+    switch (dispatchResult) {
+      case SelectionResult.next:
+        forwardSelection = isEndEdge;
+      case SelectionResult.previous:
+        forwardSelection = !isEndEdge;
+      case SelectionResult.end:
+      case SelectionResult.pending:
+      case SelectionResult.none:
+        if (isEndEdge && selectable == _originStartSelectable && _originStartOffset != null) {
+          forwardSelection = range.endOffset > _originStartOffset!;
+        } else if (!isEndEdge && selectable == _originEndSelectable && _originEndOffset != null) {
+          forwardSelection = range.startOffset < _originEndOffset!;
+        } else {
+          forwardSelection = isEndEdge
+              ? currentSelectionEndIndex >= currentSelectionStartIndex
+              : currentSelectionStartIndex <= currentSelectionEndIndex;
+        }
+    }
+    // Say we have 5 selectables and a boundary that spans 2 of them.
+    // 0 | [1 | 2] | 3 | 4
+    // the boundary starts at the beginning of selectable 1 and ends at the end of selectable 2.
+    // So, originStartIndex = 1 and originEndIndex = 2.
+    // If our currentSelectionEndIndex is at selectable 0 then for sure forward selection is false.
+    // If our currentSelectionStartIndex is at selectable 3 then for sure forward selection is false.
+    //
+    // If we have one selectable and there are many boundaries contained within the one selectable.
+    // 0 : [0.1, 0.2, 0.3, 0.4]
+    // If our currentSelectionStartIndex = 0 and currentSelectionEndIndex = 0
+    // and our originStartIndex = 0 and originEndIndex = 0
+    // and our originStartOffset = 5, originEndOffset = 10
+    // If range.endOffset < originStartOffset then for sure forward selection is false.
+    // If range.startOffset > originEndOffset then for sure forward selection is false.
+    //
+    // If we have 5 selectables and a boundary that spans 1 of them.
+    // 0 | [1] | 2 | 3 | 4
+    // the boundary starts at the beginning of selectable 1 and ends at the end of selectable 1.
+    // So, originStartIndex = 1 and originEndIndex = 1.
+    // If our currentSelectionEndIndex is at selectable 0 then for sure forward selection is false.
+    // If our currentSelectionStartIndex is at selectable 3 then for sure forward selection is false.
+    //
+    // If we have 5 selectables and a boundary that spans 1 of them.
+    // 0 | [1] | 2 | 3 | 4
+    // the boundary starts at the beginning of selectable 1 and ends in the middle of selectable 1.
+    // So, originStartIndex = 1 and originEndIndex = 1.
+    // If our currentSelectionEndIndex is at selectable 0 then for sure forward selection is false.
+    // If our currentSelectionStartIndex is at selectable 3 then for sure forward selection is false.
+    // If our currentSelectionEndIndex is at selectable 1, the same selectable as the origin start boundary,
+    // it depends on the endOffset and the originStartOffset.
+    // If our currentSelectionStartIndex is at selectable 1, the same selectable as the origin start boundary,
+    // it depends on the startOffset and the originEndOffset.
+    debugPrint('forwardSelection: $forwardSelection');
+    // Compute the anchor global position on demand (handles scroll).
+    final Offset originStartGlobal = MatrixUtils.transformPoint(
+      _originStartSelectable!.getTransformTo(null),
+      _originStartLocalPosition!,
+    );
+    final Offset originEndGlobal = MatrixUtils.transformPoint(
+      _originEndSelectable!.getTransformTo(null),
+      _originEndLocalPosition!,
+    );
+    // The anchor is the origin boundary edge opposite to the drag direction.
+    // When moving the END edge:
+    //   - Forward selection: anchor START at originStart
+    //   - Backward selection: anchor START at originEnd
+    // When moving the START edge:
+    //   - Forward selection: anchor END at originEnd
+    //   - Backward selection: anchor END at originStart
+    // Use character granularity for the corrective event so the anchor is
+    // placed at the exact captured position without word/paragraph boundary
+    // snapping.
+    if (isEndEdge) {
+      final anchorGlobal = forwardSelection ? originStartGlobal : originEndGlobal;
+      selectable.dispatchSelectionEvent(
+        SelectionEdgeUpdateEvent.forStart(globalPosition: anchorGlobal),
+      );
+      if (!forwardSelection) {
+        // Re-dispatch the original event so the standard boundary logic
+        // sees the corrected anchor and computes the correct boundary
+        // direction (backward instead of forward).
+        selectable.dispatchSelectionEvent(event);
+      }
+    } else {
+      final anchorGlobal = forwardSelection ? originEndGlobal : originStartGlobal;
+      selectable.dispatchSelectionEvent(
+        SelectionEdgeUpdateEvent.forEnd(globalPosition: anchorGlobal),
+      );
+      if (!forwardSelection) {
+        selectable.dispatchSelectionEvent(event);
+      }
+    }
+    debugPrint('end of _correctOriginSelectable $this');
   }
 
   /// Initializes the selection of the selectable children.
