@@ -252,6 +252,32 @@ FLUTTER_ASSERT_ARC
   [mockMainBundle stopMocking];
 }
 
+- (void)testWideGamutSettingUsesBundleValue {
+  id mockBundle = OCMClassMock([NSBundle class]);
+  id mockMainBundle = OCMClassMock([NSBundle class]);
+  OCMStub([mockBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]).andReturn(@YES);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]).andReturn(@NO);
+
+  NSNumber* enableWideGamut = FLTEnableWideGamutFromBundle(mockBundle, mockMainBundle);
+
+  XCTAssertEqualObjects(enableWideGamut, @YES);
+  [mockMainBundle stopMocking];
+  [mockBundle stopMocking];
+}
+
+- (void)testWideGamutSettingFallsBackToMainBundleValue {
+  id mockBundle = OCMClassMock([NSBundle class]);
+  id mockMainBundle = OCMClassMock([NSBundle class]);
+  OCMStub([mockBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]).andReturn(nil);
+  OCMStub([mockMainBundle objectForInfoDictionaryKey:@"FLTEnableWideGamut"]).andReturn(@NO);
+
+  NSNumber* enableWideGamut = FLTEnableWideGamutFromBundle(mockBundle, mockMainBundle);
+
+  XCTAssertEqualObjects(enableWideGamut, @NO);
+  [mockMainBundle stopMocking];
+  [mockBundle stopMocking];
+}
+
 - (void)testEnableTraceSystraceSettingIsCorrectlyParsed {
   NSBundle* mainBundle = [NSBundle mainBundle];
   NSNumber* enableTraceSystrace = [mainBundle objectForInfoDictionaryKey:@"FLTTraceSystrace"];
