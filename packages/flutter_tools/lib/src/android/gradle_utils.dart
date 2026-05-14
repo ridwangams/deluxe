@@ -1189,6 +1189,7 @@ void updateLocalProperties({
       globals.logger,
     );
     changeIfNecessary('flutter.versionCode', buildNumber);
+    changeIfNecessary('flutter.dart-defines', buildInfo.encodedDartDefines);
   }
 
   if (changed) {

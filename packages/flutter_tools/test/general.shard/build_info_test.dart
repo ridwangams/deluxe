@@ -309,8 +309,12 @@ void main() {
       androidProjectArgs: <String>['foo=bar', 'fizz=bazz'],
     );
 
+    expect(
+      buildInfo.encodedDartDefines,
+      encodeDartDefinesMap(<String, String>{'foo': '2', 'bar': '2'}),
+    );
+
     expect(buildInfo.toGradleConfig(), <String>[
-      '-Pdart-defines=${encodeDartDefinesMap(<String, String>{'foo': '2', 'bar': '2'})}',
       '-Pdart-obfuscation=true',
       '-Pfrontend-server-starter-path=foo/bar/frontend_server_starter.dart',
       '-Pextra-front-end-options=--enable-experiment=non-nullable,bar',
