@@ -1968,8 +1968,16 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
       _markedForFocus = rootScope;
     }
     assert(_focusDebug(() => 'Refreshing focus state. Next focus will be $_markedForFocus'));
-    // A node has requested to be the next focus, and isn't already the primary
-    // focus.
+
+    // Handle when a focus requested to a non-primary node, but the node is no longer focusable.
+    // Find an alternative focusable node.
+    if (_markedForFocus != null &&
+        _markedForFocus != _primaryFocus &&
+        !_markedForFocus!.canRequestFocus) {
+      _markedForFocus = _findValidFocusOrFallback(previousFocus);
+    }
+
+    // Handle the requested non-primary focus if focusable
     if (_markedForFocus != null && _markedForFocus != _primaryFocus) {
       final Set<FocusNode> previousPath = previousFocus?.ancestors.toSet() ?? <FocusNode>{};
       final Set<FocusNode> nextPath = _markedForFocus!.ancestors.toSet();
@@ -2005,6 +2013,34 @@ class FocusManager with DiagnosticableTreeMixin, ChangeNotifier {
       }
       return true;
     }());
+  }
+
+  /// Finds a valid focusable node or returns a fallback focus.
+  ///
+  /// This method is called when [_markedForFocus] is set to a node that cannot
+  /// request focus. It attempts to find an alternative focusable node.
+  FocusNode _findValidFocusOrFallback(FocusNode? previousFocus) {
+    // Try to restore focus to previous focus if it's still focusable
+    if (previousFocus != null && previousFocus.canRequestFocus) {
+      return previousFocus;
+    }
+
+    // If [_markedForFocus] is no more focusable, try to find an alternative
+    // focusable node within the nearest scope
+    final FocusScopeNode scope = previousFocus?.nearestScope ?? rootScope;
+    FocusNode? fallbackFocus;
+
+    if (scope.descendants.isNotEmpty) {
+      // Get all traversable descendants, and give the focus to the first one if found any
+      // [traversalDescendants] filters [canRequestFocus]
+      final Iterable<FocusNode> traversalDescendants = scope.traversalDescendants;
+      if (traversalDescendants.isNotEmpty) {
+        fallbackFocus = traversalDescendants.first;
+      }
+    }
+
+    // Return fallback focus or restore to [rootScope] as a safe and last option
+    return fallbackFocus ?? rootScope;
   }
 
   /// Enables this [FocusManager] to listen to changes of the application
