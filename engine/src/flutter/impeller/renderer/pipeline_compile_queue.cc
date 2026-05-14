@@ -9,15 +9,8 @@
 
 namespace impeller {
 
-std::shared_ptr<PipelineCompileQueue> PipelineCompileQueue::Create(
-    std::shared_ptr<fml::ConcurrentTaskRunner> worker_task_runner) {
-  return std::shared_ptr<PipelineCompileQueue>(
-      new PipelineCompileQueue(std::move(worker_task_runner)));
-}
-
-PipelineCompileQueue::PipelineCompileQueue(
-    std::shared_ptr<fml::ConcurrentTaskRunner> worker_task_runner)
-    : worker_task_runner_(std::move(worker_task_runner)) {}
+PipelineCompileQueue::PipelineCompileQueue(bool wait_until_rendering)
+    : wait_until_rendering_(wait_until_rendering) {}
 
 PipelineCompileQueue::~PipelineCompileQueue() {
   FinishAllJobs();
@@ -41,16 +34,17 @@ bool PipelineCompileQueue::PostJobForDescriptor(const PipelineDescriptor& desc,
                         "Running eagerly.";
       // Don't invoke the job here has there are we have currently acquired a
       // mutex.
-      worker_task_runner_->PostTask(job);
+      PostJob(job);
       return true;
     }
   }
-
-  worker_task_runner_->PostTask([weak_queue = weak_from_this()]() {
-    if (auto queue = weak_queue.lock()) {
-      queue->DoOneJob();
-    }
-  });
+  if (!WaitUntilRendering()) {
+    PostJob([weak_queue = weak_from_this()]() {
+      if (auto queue = weak_queue.lock()) {
+        queue->DoOneJob();
+      }
+    });
+  }
   return true;
 }
 
@@ -90,6 +84,15 @@ void PipelineCompileQueue::DoOneJob() {
   if (auto job = TakeNextJob()) {
     job();
   }
+}
+
+void PipelineCompileQueue::FlushPendingJobs() {
+  wait_until_rendering_ = false;
+  PostJob([weak_queue = weak_from_this()]() {
+    if (auto queue = weak_queue.lock()) {
+      queue->FinishAllJobs();
+    }
+  });
 }
 
 void PipelineCompileQueue::FinishAllJobs() {
