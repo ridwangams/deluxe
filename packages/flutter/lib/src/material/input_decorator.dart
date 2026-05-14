@@ -610,6 +610,7 @@ class _Decoration {
     this.helperError,
     this.counter,
     this.container,
+    this.supportingTextPadding,
   });
 
   final EdgeInsetsDirectional contentPadding;
@@ -637,6 +638,7 @@ class _Decoration {
   final Widget? helperError;
   final Widget? counter;
   final Widget? container;
+  final EdgeInsetsDirectional? supportingTextPadding;
 
   @override
   bool operator ==(Object other) {
@@ -671,7 +673,8 @@ class _Decoration {
         other.suffixIcon == suffixIcon &&
         other.helperError == helperError &&
         other.counter == counter &&
-        other.container == container;
+        other.container == container &&
+        other.supportingTextPadding == supportingTextPadding;
   }
 
   @override
@@ -695,7 +698,7 @@ class _Decoration {
     hint,
     prefix,
     suffix,
-    Object.hash(prefixIcon, suffixIcon, helperError, counter, container),
+    Object.hash(prefixIcon, suffixIcon, helperError, counter, container, supportingTextPadding),
   );
 }
 
@@ -921,6 +924,8 @@ class _RenderDecoration extends RenderBox
 
   EdgeInsetsDirectional get contentPadding => decoration.contentPadding;
 
+  EdgeInsetsDirectional? get supportingTextPadding => decoration.supportingTextPadding;
+
   _SubtextSize? _computeSubtextSizes({
     required BoxConstraints constraints,
     required ChildLayouter layoutChild,
@@ -945,10 +950,17 @@ class _RenderDecoration extends RenderBox
     // TODO(LongCatIsLooong): the bottomHeight expression doesn't make much sense.
     // Use the real descent and make sure the subtext line box is tall enough for both children.
     // See https://github.com/flutter/flutter/issues/13715
+
+    // The vertical padding around the row containing the helper, error, and counter widgets.
+    // Defaults to `subtextGap` at the top and 0.0 at the bottom when `supportingTextPadding` is null.
+    final double topPadding = supportingTextPadding?.top ?? subtextGap;
+    final double bottomPadding = supportingTextPadding?.bottom ?? 0.0;
     final double ascent =
-        math.max(counterAscent, getBaseline(helperError, helperErrorConstraints)) + subtextGap;
-    final double bottomHeight = math.max(counterAscent, helperErrorHeight) + subtextGap;
-    final double subtextHeight = math.max(counterSize.height, helperErrorHeight) + subtextGap;
+        math.max(counterAscent, getBaseline(helperError, helperErrorConstraints)) + topPadding;
+    final double bottomHeight =
+        math.max(counterAscent, helperErrorHeight) + (topPadding + bottomPadding);
+    final double subtextHeight =
+        math.max(counterSize.height, helperErrorHeight) + (topPadding + bottomPadding);
     return (ascent: ascent, bottomHeight: bottomHeight, subtextHeight: subtextHeight);
   }
 
@@ -1291,7 +1303,9 @@ class _RenderDecoration extends RenderBox
     final double helperErrorHeight = _minHeight(helperError, helperErrorAvailableWidth);
     double subtextHeight = math.max(counterHeight, helperErrorHeight);
     if (subtextHeight > 0.0) {
-      subtextHeight += subtextGap;
+      final double topPadding = supportingTextPadding?.top ?? subtextGap;
+      final double bottomPadding = supportingTextPadding?.bottom ?? 0.0;
+      subtextHeight += topPadding + bottomPadding;
     }
 
     final double prefixHeight = _minHeight(prefix, width);
@@ -1431,31 +1445,39 @@ class _RenderDecoration extends RenderBox
     final double helperErrorBaseline = helperError.getDistanceToBaseline(TextBaseline.alphabetic)!;
     final double counterBaseline = counter?.getDistanceToBaseline(TextBaseline.alphabetic)! ?? 0.0;
 
-    double start, end;
+    double start, end, startSupporting, endSupporting;
     switch (textDirection) {
       case TextDirection.ltr:
         start = contentPadding.start + _boxSize(icon).width;
         end = overallWidth - contentPadding.end;
+        startSupporting =
+            (supportingTextPadding?.start ?? contentPadding.start) + _boxSize(icon).width;
+        endSupporting = overallWidth - (supportingTextPadding?.end ?? contentPadding.end);
         _boxParentData(helperError).offset = Offset(
-          start + decoration.inputGap,
+          startSupporting + decoration.inputGap,
           subtextBaseline - helperErrorBaseline,
         );
         if (counter != null) {
           _boxParentData(counter).offset = Offset(
-            end - counter.size.width - decoration.inputGap,
+            endSupporting - counter.size.width - decoration.inputGap,
             subtextBaseline - counterBaseline,
           );
         }
       case TextDirection.rtl:
         start = overallWidth - contentPadding.start - _boxSize(icon).width;
         end = contentPadding.end;
+        startSupporting =
+            overallWidth -
+            (supportingTextPadding?.start ?? contentPadding.start) -
+            _boxSize(icon).width;
+        endSupporting = supportingTextPadding?.end ?? contentPadding.end;
         _boxParentData(helperError).offset = Offset(
-          start - helperError.size.width - decoration.inputGap,
+          startSupporting - helperError.size.width - decoration.inputGap,
           subtextBaseline - helperErrorBaseline,
         );
         if (counter != null) {
           _boxParentData(counter).offset = Offset(
-            end + decoration.inputGap,
+            endSupporting + decoration.inputGap,
             subtextBaseline - counterBaseline,
           );
         }
@@ -2588,6 +2610,23 @@ class _InputDecoratorState extends State<InputDecorator> with TickerProviderStat
             resolvedPadding.bottom,
           );
 
+    final EdgeInsets? resolvedSupportingTextPadding = decoration.supportingTextPadding?.resolve(
+      textDirection,
+    );
+    final EdgeInsetsDirectional? decorationSupportingTextPadding =
+        resolvedSupportingTextPadding == null
+        ? null
+        : EdgeInsetsDirectional.fromSTEB(
+            flipHorizontal
+                ? resolvedSupportingTextPadding.right
+                : resolvedSupportingTextPadding.left,
+            resolvedSupportingTextPadding.top,
+            flipHorizontal
+                ? resolvedSupportingTextPadding.left
+                : resolvedSupportingTextPadding.right,
+            resolvedSupportingTextPadding.bottom,
+          );
+
     final EdgeInsetsDirectional contentPadding;
     final double floatingLabelHeight;
 
@@ -2672,6 +2711,7 @@ class _InputDecoratorState extends State<InputDecorator> with TickerProviderStat
         helperError: helperError,
         counter: counter,
         container: container,
+        supportingTextPadding: decorationSupportingTextPadding,
       ),
       textDirection: textDirection,
       textBaseline: textBaseline,
@@ -2850,6 +2890,7 @@ class InputDecoration {
     this.alignLabelWithHint,
     this.constraints,
     this.visualDensity,
+    this.supportingTextPadding,
   }) : assert(
          !(label != null && labelText != null),
          'Declaring both label and labelText is not supported.',
@@ -2959,7 +3000,8 @@ class InputDecoration {
        // ignore: prefer_initializing_formals, (can't use initializing formals for a deprecated parameter).
        floatingLabelAlignment = floatingLabelAlignment,
        alignLabelWithHint = false,
-       visualDensity = null;
+       visualDensity = null,
+       supportingTextPadding = null;
 
   /// An icon to show before the input field and outside of the decoration's
   /// container.
@@ -3906,6 +3948,16 @@ class InputDecoration {
   ///    given decorator.
   final VisualDensity? visualDensity;
 
+  /// The padding applied to the supporting text row.
+  ///
+  /// This padding is applied specifically to supporting text and is independent of [contentPadding].
+  /// If [supportingTextPadding] is null, the value of [contentPadding] will be used
+  /// for all supporting text widgets including [InputDecoration.helper], [InputDecoration.counter]
+  /// and [InputDecoration.error].
+  /// When non-null, it completely overrides the default behavior, including the default
+  /// vertical gap (`subtextGap`) between the input container and the supporting text row.
+  final EdgeInsetsGeometry? supportingTextPadding;
+
   /// Creates a copy of this input decoration with the given fields replaced
   /// by the new values.
   InputDecoration copyWith({
@@ -3968,6 +4020,7 @@ class InputDecoration {
     BoxConstraints? constraints,
     VisualDensity? visualDensity,
     SemanticsService? semanticsService,
+    EdgeInsetsGeometry? supportingTextPadding,
   }) {
     return InputDecoration(
       icon: icon ?? this.icon,
@@ -4028,6 +4081,7 @@ class InputDecoration {
       alignLabelWithHint: alignLabelWithHint ?? this.alignLabelWithHint,
       constraints: constraints ?? this.constraints,
       visualDensity: visualDensity ?? this.visualDensity,
+      supportingTextPadding: supportingTextPadding ?? this.supportingTextPadding,
     );
   }
 
@@ -4083,6 +4137,7 @@ class InputDecoration {
       alignLabelWithHint: alignLabelWithHint ?? theme.alignLabelWithHint,
       constraints: constraints ?? theme.constraints,
       visualDensity: visualDensity ?? theme.visualDensity,
+      supportingTextPadding: supportingTextPadding ?? theme.supportingTextPadding,
     );
   }
 
@@ -4152,7 +4207,8 @@ class InputDecoration {
         other.semanticCounterText == semanticCounterText &&
         other.alignLabelWithHint == alignLabelWithHint &&
         other.constraints == constraints &&
-        other.visualDensity == visualDensity;
+        other.visualDensity == visualDensity &&
+        other.supportingTextPadding == supportingTextPadding;
   }
 
   @override
@@ -4216,6 +4272,7 @@ class InputDecoration {
       alignLabelWithHint,
       constraints,
       visualDensity,
+      supportingTextPadding,
     ];
     return Object.hashAll(values);
   }
@@ -4277,6 +4334,7 @@ class InputDecoration {
       if (alignLabelWithHint != null) 'alignLabelWithHint: $alignLabelWithHint',
       if (constraints != null) 'constraints: $constraints',
       if (visualDensity != null) 'visualDensity: $visualDensity',
+      if (supportingTextPadding != null) 'supportingTextPadding: $supportingTextPadding',
     ];
     return 'InputDecoration(${description.join(', ')})';
   }
@@ -4943,6 +5001,7 @@ class InputDecorationThemeData with Diagnosticable {
     this.alignLabelWithHint = false,
     this.constraints,
     this.visualDensity,
+    this.supportingTextPadding,
   });
 
   /// {@macro flutter.material.inputDecoration.labelStyle}
@@ -5381,6 +5440,16 @@ class InputDecorationThemeData with Diagnosticable {
   ///    given decorator.
   final VisualDensity? visualDensity;
 
+  /// The padding applied to the supporting text row.
+  ///
+  /// This padding is applied specifically to supporting text and is independent of [contentPadding].
+  /// If [supportingTextPadding] is null, the value of [contentPadding] will be used
+  /// for all supporting text widgets including [InputDecoration.helper], [InputDecoration.counter]
+  /// and [InputDecoration.error].
+  /// When non-null, it completely overrides the default behavior, including the default
+  /// vertical gap (`subtextGap`) between the input container and the supporting text row.
+  final EdgeInsetsGeometry? supportingTextPadding;
+
   /// Creates a copy of this object but with the given fields replaced with the
   /// new values.
   InputDecorationThemeData copyWith({
@@ -5421,6 +5490,7 @@ class InputDecorationThemeData with Diagnosticable {
     bool? alignLabelWithHint,
     BoxConstraints? constraints,
     VisualDensity? visualDensity,
+    EdgeInsetsGeometry? supportingTextPadding,
   }) {
     return InputDecorationThemeData(
       labelStyle: labelStyle ?? this.labelStyle,
@@ -5460,6 +5530,7 @@ class InputDecorationThemeData with Diagnosticable {
       alignLabelWithHint: alignLabelWithHint ?? this.alignLabelWithHint,
       constraints: constraints ?? this.constraints,
       visualDensity: visualDensity ?? this.visualDensity,
+      supportingTextPadding: supportingTextPadding ?? this.supportingTextPadding,
     );
   }
 
@@ -5510,6 +5581,7 @@ class InputDecorationThemeData with Diagnosticable {
       border: border ?? other.border,
       constraints: constraints ?? other.constraints,
       visualDensity: visualDensity ?? other.visualDensity,
+      supportingTextPadding: supportingTextPadding ?? other.supportingTextPadding,
     );
   }
 
@@ -5553,6 +5625,7 @@ class InputDecorationThemeData with Diagnosticable {
       constraints,
       hintFadeDuration,
       visualDensity,
+      supportingTextPadding,
     ),
   );
 
@@ -5602,7 +5675,8 @@ class InputDecorationThemeData with Diagnosticable {
         other.alignLabelWithHint == alignLabelWithHint &&
         other.constraints == constraints &&
         other.disabledBorder == disabledBorder &&
-        other.visualDensity == visualDensity;
+        other.visualDensity == visualDensity &&
+        other.supportingTextPadding == supportingTextPadding;
   }
 
   @override
@@ -5678,6 +5752,13 @@ class InputDecorationThemeData with Diagnosticable {
         'contentPadding',
         contentPadding,
         defaultValue: defaultTheme.contentPadding,
+      ),
+    );
+    properties.add(
+      DiagnosticsProperty<EdgeInsetsGeometry>(
+        'supportingTextPadding',
+        supportingTextPadding,
+        defaultValue: defaultTheme.supportingTextPadding,
       ),
     );
     properties.add(
