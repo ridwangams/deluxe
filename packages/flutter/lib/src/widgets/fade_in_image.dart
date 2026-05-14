@@ -12,6 +12,8 @@ import 'implicit_animations.dart';
 // Examples can assume:
 // late Uint8List bytes;
 
+enum _FadeInImageTransition { sequential, fadeInOver }
+
 /// An image that shows a [placeholder] image while the target [image] is
 /// loading, then fades in the new image when it loads.
 ///
@@ -24,6 +26,11 @@ import 'implicit_animations.dart';
 /// If the [image] emits an [ImageInfo] synchronously, such as when the image
 /// has been loaded and cached, the [image] is displayed immediately, and the
 /// [placeholder] is never displayed.
+///
+/// By default, the [placeholder] fades out before the [image] fades in. Use
+/// the [FadeInImage.fadeInOver] constructor to instead have the [image] fade in
+/// on top of the [placeholder], keeping it visible until the image is fully
+/// loaded.
 ///
 /// The [fadeOutDuration] and [fadeOutCurve] properties control the fade-out
 /// animation of the [placeholder].
@@ -60,7 +67,10 @@ import 'implicit_animations.dart';
 /// {@end-tool}
 class FadeInImage extends StatefulWidget {
   /// Creates a widget that displays a [placeholder] while an [image] is loading,
-  /// then fades-out the placeholder and fades-in the image.
+  /// then fades out the placeholder and fades in the image.
+  ///
+  /// To instead fade the image in on top of the placeholder without fading the
+  /// placeholder out first, use the [FadeInImage.fadeInOver] constructor.
   ///
   /// The [placeholder] and [image] may be composed in a [ResizeImage] to provide
   /// a custom decode/cache size.
@@ -97,7 +107,53 @@ class FadeInImage extends StatefulWidget {
     this.alignment = Alignment.center,
     this.repeat = ImageRepeat.noRepeat,
     this.matchTextDirection = false,
-  });
+  }) : _transition = _FadeInImageTransition.sequential;
+
+  /// Creates a widget that displays a [placeholder] while an [image] is loading,
+  /// then fades the image in on top of the placeholder.
+  ///
+  /// Unlike the default constructor, the [placeholder] is not faded out before
+  /// the [image] appears. Instead, the [image] fades in on top of the
+  /// [placeholder], which remains at full opacity until the image has fully
+  /// faded in. The [fadeInDuration] and [fadeInCurve] parameters control the
+  /// fade-in animation.
+  ///
+  /// The [placeholder] and [image] may be composed in a [ResizeImage] to provide
+  /// a custom decode/cache size.
+  ///
+  /// The [placeholder] and [image] may have their own BoxFit settings via [fit]
+  /// and [placeholderFit].
+  ///
+  /// The [placeholder] and [image] may have their own FilterQuality settings via [filterQuality]
+  /// and [placeholderFilterQuality].
+  ///
+  /// If [excludeFromSemantics] is true, then [imageSemanticLabel] will be ignored.
+  const FadeInImage.fadeInOver({
+    super.key,
+    required this.placeholder,
+    this.placeholderErrorBuilder,
+    required this.image,
+    this.imageErrorBuilder,
+    this.excludeFromSemantics = false,
+    this.imageSemanticLabel,
+    this.fadeInDuration = const Duration(milliseconds: 700),
+    this.fadeInCurve = Curves.easeIn,
+    this.color,
+    this.colorBlendMode,
+    this.placeholderColor,
+    this.placeholderColorBlendMode,
+    this.width,
+    this.height,
+    this.fit,
+    this.placeholderFit,
+    this.filterQuality = FilterQuality.medium,
+    this.placeholderFilterQuality,
+    this.alignment = Alignment.center,
+    this.repeat = ImageRepeat.noRepeat,
+    this.matchTextDirection = false,
+  }) : fadeOutDuration = const Duration(milliseconds: 300),
+       fadeOutCurve = Curves.easeOut,
+       _transition = _FadeInImageTransition.fadeInOver;
 
   /// Creates a widget that uses a placeholder image stored in memory while
   /// loading the final image from the network.
@@ -167,7 +223,8 @@ class FadeInImage extends StatefulWidget {
          imageCacheWidth,
          imageCacheHeight,
          NetworkImage(image, scale: imageScale),
-       );
+       ),
+       _transition = _FadeInImageTransition.sequential;
 
   /// Creates a widget that uses a placeholder image stored in an asset bundle
   /// while loading the final image from the network.
@@ -243,7 +300,8 @@ class FadeInImage extends StatefulWidget {
          imageCacheWidth,
          imageCacheHeight,
          NetworkImage(image, scale: imageScale),
-       );
+       ),
+       _transition = _FadeInImageTransition.sequential;
 
   /// Image displayed while the target [image] is loading.
   final ImageProvider placeholder;
@@ -414,6 +472,8 @@ class FadeInImage extends StatefulWidget {
   /// once the image has loaded.
   final String? imageSemanticLabel;
 
+  final _FadeInImageTransition _transition;
+
   @override
   State<FadeInImage> createState() => _FadeInImageState();
 }
@@ -490,6 +550,7 @@ class _FadeInImageState extends State<FadeInImage> {
           fadeOutDuration: widget.fadeOutDuration,
           fadeInCurve: widget.fadeInCurve,
           fadeOutCurve: widget.fadeOutCurve,
+          transition: widget._transition,
         );
       },
     );
@@ -519,8 +580,13 @@ class _AnimatedFadeOutFadeIn extends ImplicitlyAnimatedWidget {
     required this.fadeInDuration,
     required this.fadeInCurve,
     required this.wasSynchronouslyLoaded,
+    required this.transition,
   }) : assert(!wasSynchronouslyLoaded || isTargetLoaded),
-       super(duration: fadeInDuration + fadeOutDuration);
+       super(
+         duration: transition == _FadeInImageTransition.fadeInOver
+             ? fadeInDuration
+             : fadeInDuration + fadeOutDuration,
+       );
 
   final Widget target;
   final ProxyAnimation targetProxyAnimation;
@@ -532,6 +598,7 @@ class _AnimatedFadeOutFadeIn extends ImplicitlyAnimatedWidget {
   final Curve fadeInCurve;
   final Curve fadeOutCurve;
   final bool wasSynchronouslyLoaded;
+  final _FadeInImageTransition transition;
 
   @override
   _AnimatedFadeOutFadeInState createState() => _AnimatedFadeOutFadeInState();
@@ -555,7 +622,11 @@ class _AnimatedFadeOutFadeInState extends ImplicitlyAnimatedWidgetState<_Animate
     _placeholderOpacity =
         visitor(
               _placeholderOpacity,
-              widget.isTargetLoaded ? 0.0 : 1.0,
+              // fadeInOver: placeholder stays opaque; it's removed from the tree
+              // once the image animation completes rather than being faded out.
+              (widget.isTargetLoaded && widget.transition != _FadeInImageTransition.fadeInOver)
+                  ? 0.0
+                  : 1.0,
               (dynamic value) => Tween<double>(begin: value as double),
             )
             as Tween<double>?;
@@ -568,37 +639,47 @@ class _AnimatedFadeOutFadeInState extends ImplicitlyAnimatedWidgetState<_Animate
       return;
     }
 
-    _placeholderOpacityAnimation =
-        animation.drive(
-          TweenSequence<double>(<TweenSequenceItem<double>>[
-            TweenSequenceItem<double>(
-              tween: _placeholderOpacity!.chain(CurveTween(curve: widget.fadeOutCurve)),
-              weight: widget.fadeOutDuration.inMilliseconds.toDouble(),
-            ),
-            TweenSequenceItem<double>(
-              tween: ConstantTween<double>(0),
-              weight: widget.fadeInDuration.inMilliseconds.toDouble(),
-            ),
-          ]),
-        )..addStatusListener((AnimationStatus status) {
-          if (_placeholderOpacityAnimation!.isCompleted) {
-            // Need to rebuild to remove placeholder now that it is invisible.
-            setState(() {});
-          }
-        });
+    if (widget.transition == _FadeInImageTransition.fadeInOver) {
+      // Image fades in on top of the placeholder, which stays at full opacity.
+      _targetOpacityAnimation = animation.drive(
+        _targetOpacity!.chain(CurveTween(curve: widget.fadeInCurve)),
+      );
+      _placeholderOpacityAnimation = animation.drive(ConstantTween<double>(1.0));
+    } else {
+      _placeholderOpacityAnimation = animation.drive(
+        TweenSequence<double>(<TweenSequenceItem<double>>[
+          TweenSequenceItem<double>(
+            tween: _placeholderOpacity!.chain(CurveTween(curve: widget.fadeOutCurve)),
+            weight: widget.fadeOutDuration.inMilliseconds.toDouble(),
+          ),
+          TweenSequenceItem<double>(
+            tween: ConstantTween<double>(0),
+            weight: widget.fadeInDuration.inMilliseconds.toDouble(),
+          ),
+        ]),
+      );
 
-    _targetOpacityAnimation = animation.drive(
-      TweenSequence<double>(<TweenSequenceItem<double>>[
-        TweenSequenceItem<double>(
-          tween: ConstantTween<double>(0),
-          weight: widget.fadeOutDuration.inMilliseconds.toDouble(),
-        ),
-        TweenSequenceItem<double>(
-          tween: _targetOpacity!.chain(CurveTween(curve: widget.fadeInCurve)),
-          weight: widget.fadeInDuration.inMilliseconds.toDouble(),
-        ),
-      ]),
-    );
+      _targetOpacityAnimation = animation.drive(
+        TweenSequence<double>(<TweenSequenceItem<double>>[
+          TweenSequenceItem<double>(
+            tween: ConstantTween<double>(0),
+            weight: widget.fadeOutDuration.inMilliseconds.toDouble(),
+          ),
+          TweenSequenceItem<double>(
+            tween: _targetOpacity!.chain(CurveTween(curve: widget.fadeInCurve)),
+            weight: widget.fadeInDuration.inMilliseconds.toDouble(),
+          ),
+        ]),
+      );
+    }
+
+    // Rebuild when the placeholder animation completes so it can be removed
+    // from the widget tree.
+    _placeholderOpacityAnimation!.addStatusListener((AnimationStatus status) {
+      if (_placeholderOpacityAnimation!.isCompleted) {
+        setState(() {});
+      }
+    });
 
     widget.targetProxyAnimation.parent = _targetOpacityAnimation;
     widget.placeholderProxyAnimation.parent = _placeholderOpacityAnimation;
@@ -610,13 +691,20 @@ class _AnimatedFadeOutFadeInState extends ImplicitlyAnimatedWidgetState<_Animate
       return widget.target;
     }
 
+    // In fadeInOver mode the target image is painted on top of the placeholder
+    // so it can fade in over it. In sequential mode the placeholder is on top
+    // so it can fade out while the target is revealed beneath it.
+    final children = widget.transition == _FadeInImageTransition.fadeInOver
+        ? <Widget>[widget.placeholder, widget.target]
+        : <Widget>[widget.target, widget.placeholder];
+
     return Stack(
       fit: StackFit.passthrough,
       alignment: AlignmentDirectional.center,
       // Text direction is irrelevant here since we're using center alignment,
       // but it allows the Stack to avoid a call to Directionality.of()
       textDirection: TextDirection.ltr,
-      children: <Widget>[widget.target, widget.placeholder],
+      children: children,
     );
   }
 
