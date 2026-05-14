@@ -696,6 +696,7 @@ class _SliderState extends State<Slider> with TickerProviderStateMixin {
     positionController.value = _convert(widget.value);
     _actionMap = <Type, Action<Intent>>{
       _AdjustSliderIntent: CallbackAction<_AdjustSliderIntent>(onInvoke: _actionHandler),
+      ScrollIntent: CallbackAction<ScrollIntent>(onInvoke: _handleScrollIntent),
     };
     if (widget.focusNode == null) {
       // Only create a new node if the widget doesn't have one.
@@ -741,17 +742,36 @@ class _SliderState extends State<Slider> with TickerProviderStateMixin {
   }
 
   void _actionHandler(_AdjustSliderIntent intent) {
-    final TextDirection directionality = Directionality.of(_renderObjectKey.currentContext!);
-    final bool shouldIncrease = switch (intent.type) {
-      _SliderAdjustmentType.up => true,
-      _SliderAdjustmentType.down => false,
-      _SliderAdjustmentType.left => directionality == TextDirection.rtl,
-      _SliderAdjustmentType.right => directionality == TextDirection.ltr,
-    };
+    _handleDirectionalInput(
+      shouldIncrease: switch (intent.type) {
+        _SliderAdjustmentType.up => true,
+        _SliderAdjustmentType.down => false,
+        _SliderAdjustmentType.left => _isRtl,
+        _SliderAdjustmentType.right => !_isRtl,
+      },
+    );
+  }
 
+  void _handleScrollIntent(ScrollIntent intent) {
+    if (!_enabled) {
+      return;
+    }
+    _handleDirectionalInput(
+      shouldIncrease: switch (intent.direction) {
+        AxisDirection.right => !_isRtl,
+        AxisDirection.left => _isRtl,
+        AxisDirection.up => true,
+        AxisDirection.down => false,
+      },
+    );
+  }
+
+  void _handleDirectionalInput({required bool shouldIncrease}) {
     final slider = _renderObjectKey.currentContext!.findRenderObject()! as _RenderSlider;
     return shouldIncrease ? slider.increaseAction() : slider.decreaseAction();
   }
+
+  bool get _isRtl => Directionality.of(_renderObjectKey.currentContext!) == TextDirection.rtl;
 
   bool _focused = false;
   void _handleFocusHighlightChanged(bool focused) {
