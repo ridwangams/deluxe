@@ -5,6 +5,7 @@
 import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -148,5 +149,59 @@ void main() {
       ),
     );
     semantics.dispose();
+  });
+
+  testWidgets('Semantics tester checks controlsNodes', (WidgetTester tester) async {
+    final semantics = SemanticsTester(tester);
+
+    await tester.pumpWidget(
+      Semantics(
+        container: true,
+        controlsNodes: const <String>{'field'},
+        child: const SizedBox.expand(),
+      ),
+    );
+
+    expect(
+      semantics,
+      hasSemantics(
+        TestSemantics.root(
+          children: <TestSemantics>[
+            TestSemantics.rootChild(
+              id: 1,
+              rect: TestSemantics.fullScreen,
+              controlsNodes: const <String>{'field'},
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(
+      semantics,
+      isNot(
+        hasSemantics(
+          TestSemantics.root(
+            children: <TestSemantics>[
+              TestSemantics.rootChild(
+                id: 1,
+                rect: TestSemantics.fullScreen,
+                controlsNodes: const <String>{'other-field'},
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    semantics.dispose();
+  });
+
+  test('includesNodeWith accepts every supported property by itself', () {
+    expect(() => includesNodeWith(attributedLabel: AttributedString('label')), returnsNormally);
+    expect(() => includesNodeWith(attributedValue: AttributedString('value')), returnsNormally);
+    expect(() => includesNodeWith(attributedHint: AttributedString('hint')), returnsNormally);
+    expect(() => includesNodeWith(hint: 'hint'), returnsNormally);
+    expect(() => includesNodeWith(textDirection: TextDirection.ltr), returnsNormally);
+    expect(() => includesNodeWith(minValue: '0'), returnsNormally);
+    expect(() => includesNodeWith(maxValue: '10'), returnsNormally);
   });
 }
