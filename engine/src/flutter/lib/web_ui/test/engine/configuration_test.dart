@@ -10,6 +10,7 @@ import 'dart:js_interop';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
+import 'package:ui/ui_web/src/ui_web.dart' as ui_web;
 
 import '../common/matchers.dart';
 
@@ -82,6 +83,46 @@ void testMain() {
       expect(defaultConfig.canvasKitVariant, CanvasKitVariant.auto);
     });
 
+    test('canvasKitMaximumSurfaces defaults to 8 outside Safari', () {
+      try {
+        ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.blink;
+
+        expect(defaultConfig.canvasKitMaximumSurfaces, 8);
+      } finally {
+        ui_web.browser.debugBrowserEngineOverride = null;
+      }
+    });
+
+    test('canvasKitMaximumSurfaces defaults to 2 on Safari', () {
+      try {
+        ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.webkit;
+
+        expect(defaultConfig.canvasKitMaximumSurfaces, 2);
+      } finally {
+        ui_web.browser.debugBrowserEngineOverride = null;
+      }
+    });
+
+    test('canvasKitForceCpuOnly defaults to false outside Safari', () {
+      try {
+        ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.blink;
+
+        expect(defaultConfig.canvasKitForceCpuOnly, isFalse);
+      } finally {
+        ui_web.browser.debugBrowserEngineOverride = null;
+      }
+    });
+
+    test('canvasKitForceCpuOnly defaults to true on Safari', () {
+      try {
+        ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.webkit;
+
+        expect(defaultConfig.canvasKitForceCpuOnly, isTrue);
+      } finally {
+        ui_web.browser.debugBrowserEngineOverride = null;
+      }
+    });
+
     test('multiViewEnabled', () {
       expect(defaultConfig.multiViewEnabled, isFalse);
     });
@@ -130,6 +171,36 @@ void testMain() {
         <String, Object?>{'multiViewEnabled': true}.jsify()! as JsFlutterConfiguration,
       );
       expect(config.multiViewEnabled, isTrue);
+    });
+
+    test('canvasKitMaximumSurfaces override is preserved on Safari', () {
+      try {
+        ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.webkit;
+
+        final config = FlutterConfiguration();
+        config.setUserConfiguration(
+          <String, Object?>{'canvasKitMaximumSurfaces': 4}.jsify()! as JsFlutterConfiguration,
+        );
+
+        expect(config.canvasKitMaximumSurfaces, 4);
+      } finally {
+        ui_web.browser.debugBrowserEngineOverride = null;
+      }
+    });
+
+    test('canvasKitForceCpuOnly override is preserved on Safari', () {
+      try {
+        ui_web.browser.debugBrowserEngineOverride = ui_web.BrowserEngine.webkit;
+
+        final config = FlutterConfiguration();
+        config.setUserConfiguration(
+          <String, Object?>{'canvasKitForceCpuOnly': false}.jsify()! as JsFlutterConfiguration,
+        );
+
+        expect(config.canvasKitForceCpuOnly, isFalse);
+      } finally {
+        ui_web.browser.debugBrowserEngineOverride = null;
+      }
     });
   });
 }
