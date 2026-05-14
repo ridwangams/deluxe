@@ -295,6 +295,80 @@ void main() {
     skip: kIsWeb, // [intended]
   );
 
+  testWidgets('default text selection width style', (WidgetTester tester) async {
+    controller.text = 'a b c\na b c d e f g';
+
+    final TextStyle style = Typography.material2018().black.titleMedium!.copyWith(
+      fontFamily: 'Roboto',
+      fontSize: 14.0, // default.
+    );
+
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Center(
+          child: EditableText(
+            showSelectionHandles: true,
+            controller: controller,
+            focusNode: focusNode,
+            maxLines: null,
+            style: style,
+            cursorColor: Colors.blue,
+            backgroundCursorColor: Colors.grey,
+            selectionControls: materialTextSelectionControls,
+            selectionColor: Colors.deepPurpleAccent.withOpacity(0.40),
+            keyboardType: TextInputType.text,
+          ),
+        ),
+      ),
+    );
+
+    controller.selection = TextSelection(baseOffset: 0, extentOffset: controller.text.length);
+    await tester.pumpAndSettle();
+
+    await expectLater(
+      find.byType(TestWidgetsApp),
+      matchesGoldenFile('editable_text_golden.TextSelectionWidthStyle.1.png'),
+    );
+  }, variant: TargetPlatformVariant.all());
+
+  testWidgets('Tight selectionWidthStyle does not expand to a longer next line', (
+    WidgetTester tester,
+  ) async {
+    controller.text = 'abc\nabcdefghij';
+
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: EditableText(
+            controller: controller,
+            focusNode: focusNode,
+            maxLines: null,
+            selectionWidthStyle: BoxWidthStyle.tight,
+            style: const TextStyle(fontFamily: 'FlutterTest', fontSize: 10.0, height: 1.0),
+            cursorColor: cursorColor,
+            backgroundCursorColor: Colors.grey,
+            selectionColor: Colors.black,
+          ),
+        ),
+      ),
+    );
+
+    final RenderEditable renderEditable = findRenderEditable(tester);
+    expect(renderEditable.selectionWidthStyle, BoxWidthStyle.tight);
+
+    // Select the last character of the first line. The second line is longer,
+    // but BoxWidthStyle.tight should not expand the highlight to the second
+    // line's width.
+    controller.selection = const TextSelection(baseOffset: 2, extentOffset: 3);
+    await tester.pump();
+
+    expect(
+      renderEditable,
+      paints..rect(color: Colors.black, rect: const Rect.fromLTRB(20.0, 0.0, 30.0, 10.0)),
+    );
+  });
+
   group('Check the passed groupId value', () {
     testWidgets('The value of the passed-in groupId should match the groupId of the EditableText', (
       WidgetTester tester,
